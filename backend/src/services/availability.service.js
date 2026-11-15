@@ -1,6 +1,7 @@
 import { supabaseAdmin } from "../db/index.js";
 import { badRequest, conflict, HttpError } from "../utils/httpError.js";
 import { refreshExpiredReservations } from "./reservationStatus.service.js";
+import { getEffectiveEntitlement } from "./entitlement.service.js";
 
 const RESERVATION_DURATION_MINUTES = 90;
 const SLOT_INTERVAL_MINUTES = 30;
@@ -74,7 +75,7 @@ const formatLocalDate = (date) => {
 const getRestaurantSettings = async (tenant_id) => {
   const { data, error } = await supabaseAdmin
     .from("tenants")
-    .select("opening_time, closing_time, max_guest, status")
+    .select("opening_time, closing_time, max_guest, booking_enabled")
     .eq("id", tenant_id)
     .maybeSingle();
 
@@ -90,16 +91,36 @@ const getRestaurantSettings = async (tenant_id) => {
 };
 
 const getWeeklyTiming = async ({ tenant_id, date, settings }) => {
+  const dayOfWeek = parseLocalDate(date).getDay();
+  const { data, error } = await supabaseAdmin
+    .from("restaurant_weekly_timings")
+    .select("opening_time, closing_time, is_closed")
+    .eq("tenant_id", tenant_id)
+    .eq("day_of_week", dayOfWeek)
+    .maybeSingle();
+
+  if (error) throw new Error(error.message);
+  if (data) return { ...data, source: "restaurant_weekly_timings" };
+
   return {
     opening_time: settings.opening_time,
     closing_time: settings.closing_time,
-    is_closed: settings.status !== "active",
+    is_closed: false,
     source: "tenants",
   };
 };
 
 const isReservationClosedDate = async ({ tenant_id, date }) => {
-  return false;
+  const { data, error } = await supabaseAdmin
+    .from("restaurant_closed_dates")
+    .select("id")
+    .eq("tenant_id", tenant_id)
+    .eq("closed_date", date)
+    .eq("is_active", true)
+    .maybeSingle();
+
+  if (error) throw new Error(error.message);
+  return Boolean(data);
 };
 
 const validateGuests = ({ guests, settings }) => {
@@ -123,12 +144,12 @@ const validateGuests = ({ guests, settings }) => {
   return maximumGuests;
 };
 
-const validateBookingWindow = (date) => {
+const validateBookingWindow = (date, bookingWindowDays = BOOKING_WINDOW_DAYS) => {
   const requested = parseLocalDate(date);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const latest = addDays(today, BOOKING_WINDOW_DAYS);
+  const latest = addDays(today, bookingWindowDays);
   latest.setHours(0, 0, 0, 0);
 
   if (requested < today) {
@@ -137,7 +158,7 @@ const validateBookingWindow = (date) => {
 
   if (requested > latest) {
     throw badRequest(
-      `date must be within ${BOOKING_WINDOW_DAYS} days`,
+      `date must be within ${bookingWindowDays} days`,
       "BOOKING_WINDOW_VIOLATION"
     );
   }
@@ -165,8 +186,8 @@ const getTables = async ({ tenant_id, guests }) => {
   return data;
 };
 
-const getReservations = async ({ tenant_id, date, openingMinutes, closingMinutes }) => {
-  const { data, error } = await supabaseAdmin
+const getReservations = async ({ tenant_id, date, openingMinutes, closingMinutes, excludeReservationId }) => {
+  let query = supabaseAdmin
     .from("reservations")
     .select("id, table_id, guests, reservation_date, start_time, end_time, status, tenant_tables!inner(tenant_id)")
     .eq("tenant_tables.tenant_id", tenant_id)
@@ -174,6 +195,8 @@ const getReservations = async ({ tenant_id, date, openingMinutes, closingMinutes
     .lt("start_time", formatTime(closingMinutes))
     .gt("end_time", formatTime(openingMinutes))
     .in("status", ACTIVE_RESERVATION_STATUSES);
+  if (excludeReservationId != null) query = query.neq("id", excludeReservationId);
+  const { data, error } = await query;
 
   if (error) {
     throw new Error(error.message);
@@ -289,11 +312,14 @@ const buildSlots = ({ date, timing, tables, reservations, source }) => {
   return slots;
 };
 
-const buildAvailabilityContext = async ({ tenant_id, date, guests, source }) => {
+const buildAvailabilityContext = async ({ tenant_id, date, guests, source, excludeReservationId }) => {
   requireTenant(tenant_id);
-  validateBookingWindow(date);
+  const bookingWindow = await getEffectiveEntitlement({ tenantId: tenant_id, entitlementKey: "booking_window_days" });
+  const bookingWindowDays = bookingWindow.value_type === "integer" && Number.isSafeInteger(bookingWindow.value) && bookingWindow.value > 0 ? bookingWindow.value : BOOKING_WINDOW_DAYS;
+  validateBookingWindow(date, bookingWindowDays);
 
   const settings = await getRestaurantSettings(tenant_id);
+  if (source !== "dashboard" && settings.booking_enabled === false) throw conflict("This restaurant is not accepting reservations right now", "BOOKING_UNAVAILABLE");
   const maximumGuests = validateGuests({ guests, settings });
 
   const isClosedDate = await isReservationClosedDate({ tenant_id, date });
@@ -311,6 +337,7 @@ const buildAvailabilityContext = async ({ tenant_id, date, guests, source }) => 
     date,
     openingMinutes,
     closingMinutes,
+    excludeReservationId,
   });
   const slots = buildSlots({ date, timing, tables, reservations, source });
 
@@ -320,14 +347,14 @@ const buildAvailabilityContext = async ({ tenant_id, date, guests, source }) => 
     maximum_guests: maximumGuests,
     reservation_duration_minutes: RESERVATION_DURATION_MINUTES,
     slot_interval_minutes: SLOT_INTERVAL_MINUTES,
-    booking_window_days: BOOKING_WINDOW_DAYS,
+    booking_window_days: bookingWindowDays,
     timing_source: timing.source,
     slots,
   };
 };
 
-export const getTimeSlots = async ({ tenant_id, date, guests, source } = {}) => {
-  const context = await buildAvailabilityContext({ tenant_id, date, guests, source });
+export const getTimeSlots = async ({ tenant_id, date, guests, source, excludeReservationId } = {}) => {
+  const context = await buildAvailabilityContext({ tenant_id, date, guests, source, excludeReservationId });
 
   return {
     date: context.date,

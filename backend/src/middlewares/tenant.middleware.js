@@ -1,4 +1,5 @@
 import { forbidden, unauthorized } from "../utils/httpError.js";
+import { supabaseAdmin } from "../db/index.js";
 
 const getRequestedTenantIds = (req) => {
   const tenantIds = [
@@ -14,7 +15,7 @@ const getRequestedTenantIds = (req) => {
   return tenantIds.filter((tenantId) => tenantId != null && tenantId !== "");
 };
 
-export default (req, res, next) => {
+export const createTenantMiddleware = (db = supabaseAdmin) => async (req, res, next) => {
   const userTenantId = req.user?.tenant_id;
 
   if (!userTenantId) {
@@ -30,7 +31,13 @@ export default (req, res, next) => {
     return next(forbidden("Cross-tenant access is forbidden", "TENANT_FORBIDDEN"));
   }
 
-  req.tenant_id = userTenantId;
+  try {
+    const { data: tenant, error } = await db.from("tenants").select("is_active").eq("id", userTenantId).maybeSingle();
+    if (error) throw error;
+    if (!tenant || String(tenant.is_active).toLowerCase() !== "active") return next(forbidden("Restaurant account is inactive", "TENANT_INACTIVE"));
+    req.tenant_id = userTenantId;
+  } catch (error) { return next(error); }
 
   return next();
 };
+export default createTenantMiddleware();

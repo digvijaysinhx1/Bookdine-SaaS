@@ -1,26 +1,70 @@
 @import "tailwindcss";
 
 @theme {
+  /* Bookdine semantic color tokens */
+  --color-background: #f8fafc;
   --color-brand-50: #f0fdf4;
   --color-brand-100: #dcfce7;
   --color-brand-500: #22c55e;
   --color-brand-600: #16a34a;
   --color-brand-700: #15803d;
+  --color-primary: #16a34a;
+  --color-primary-hover: #15803d;
   --color-surface: #ffffff;
+  --color-surface-elevated: #ffffff;
   --color-surface-muted: #f8fafc;
   --color-border: #e2e8f0;
   --color-text-primary: #0f172a;
   --color-text-secondary: #64748b;
   --color-danger: #ef4444;
   --color-danger-muted: #fef2f2;
+  --color-success: #15803d;
+  --color-success-muted: #f0fdf4;
+  --color-warning: #a16207;
+  --color-warning-muted: #fefce8;
+  --color-info: #1d4ed8;
+  --color-info-muted: #eff6ff;
+  --color-focus: #16a34a;
+
+  /* Shared rhythm and type scale. Tailwind's standard breakpoints remain in use. */
+  --spacing-page-x: 1rem;
+  --spacing-section: 1.5rem;
+  --spacing-card: 1.25rem;
+  --radius-control: 0.5rem;
+  --radius-card: 0.75rem;
+  --radius-dialog: 1rem;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.06), 0 1px 3px rgb(15 23 42 / 0.08);
+  --shadow-elevated: 0 12px 32px rgb(15 23 42 / 0.16);
 }
 
 @layer base {
   body {
-    @apply bg-surface-muted text-text-primary antialiased;
+    @apply bg-background text-text-primary antialiased;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   }
 
   #root {
     @apply min-h-screen;
   }
+}
+
+@layer base {
+  h1 { @apply text-2xl font-semibold tracking-tight text-text-primary sm:text-3xl; }
+  h2 { @apply text-xl font-semibold tracking-tight text-text-primary; }
+  h3 { @apply text-base font-semibold text-text-primary; }
+  :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+  button:not(:disabled), a[href], summary, [role="button"]:not([aria-disabled="true"]), select:not(:disabled), input[type="checkbox"]:not(:disabled), input[type="radio"]:not(:disabled) { cursor: pointer; }
+}
+
+@layer components {
+  .page-container { @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8; }
+  .page-heading { @apply flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between; }
+  .page-title { @apply text-2xl font-semibold tracking-tight text-text-primary sm:text-3xl; }
+  .section-title { @apply text-lg font-semibold text-text-primary; }
+  .card-title { @apply text-base font-semibold text-text-primary; }
+  .body-text { @apply text-sm text-text-primary; }
+  .secondary-text { @apply text-sm text-text-secondary; }
+  .field-label { @apply block text-sm font-medium text-text-primary; }
+  .caption-text { @apply text-xs text-text-secondary; }
+  .table-text { @apply text-sm text-text-primary; }
 }

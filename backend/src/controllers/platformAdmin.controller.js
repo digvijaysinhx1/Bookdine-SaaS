@@ -1,0 +1,13 @@
+import * as service from "../services/platformAdmin.service.js";
+import { badRequest } from "../utils/httpError.js";
+const wrap = fn => async (req, res, next) => { try { const data = await fn(req); res.json({ success: true, data }); } catch (e) { next(e); } };
+export const login = async (req, res, next) => { try { res.json({ success: true, data: await service.login(req.body) }); } catch (e) { next(e); } };
+export const refresh = async (req, res, next) => { try { res.json({ success: true, data: await service.refreshPlatformAdminSession(req.body) }); } catch (e) { next(e); } };
+export const logout = async (req, res, next) => { try { res.json({ success: true, data: await service.logoutPlatformAdminSession(req.body) }); } catch (e) { next(e); } };
+export const currentAdmin = wrap(req => service.getCurrentPlatformAdmin(req.platformAdmin.id));
+export const overview = wrap(() => service.overview());
+export const restaurants = wrap(req => service.listRestaurants(req.query));
+export const restaurant = wrap(req => service.restaurantDetails(req.params.slug));
+export const status = async (req, res, next) => { try { if (typeof req.body.active !== "boolean") throw badRequest("active must be a boolean", "INVALID_STATUS"); res.json({ success: true, data: await service.setRestaurantStatus({ slug: req.params.slug, active: req.body.active, actorId: req.platformAdmin.id }) }); } catch (e) { next(e); } };
+export const users = wrap(req => service.listUsers(req.query));
+export const reservations = wrap(req => service.listReservations(req.query));

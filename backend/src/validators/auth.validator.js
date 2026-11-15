@@ -24,15 +24,32 @@ export const validatePassword = (password) => {
 
 export const validateLoginRequest = (req, res, next) => {
   try {
+    if (req.body?.remember_me != null && typeof req.body.remember_me !== "boolean") {
+      throw badRequest("remember_me must be a boolean", "INVALID_REMEMBER_ME");
+    }
     req.body = {
       email: validateEmail(req.body?.email),
       password: validatePassword(req.body?.password),
+      remember_me: req.body?.remember_me === true,
     };
 
     next();
   } catch (err) {
     next(err);
   }
+};
+
+export const validateRefreshRequest = (req, res, next) => {
+  const token = req.body?.refresh_token;
+  if (typeof token !== "string" || token.length < 20 || token.length > 4096) {
+    return next(badRequest("refresh_token is required", "INVALID_REFRESH_TOKEN"));
+  }
+  const accessToken = req.body?.access_token;
+  if (typeof accessToken !== "string" || accessToken.length > 8192 || accessToken.split(".").length !== 3) {
+    return next(badRequest("access_token is required", "INVALID_REFRESH_SESSION"));
+  }
+  req.body = { refresh_token: token, access_token: accessToken };
+  return next();
 };
 
 const validateText = (value, field, { max = 120 } = {}) => {
@@ -54,15 +71,25 @@ export const validateRegisterRequest = (req, res, next) => {
     req.body = {
       owner_name: validateText(req.body?.owner_name ?? req.body?.name, "owner_name"),
       owner_email: validateEmail(req.body?.owner_email ?? req.body?.email),
+      owner_phone: validatePhone(req.body?.owner_phone ?? req.body?.phone, "owner_phone"),
       password: validatePassword(req.body?.password),
       restaurant_name: validateText(
         req.body?.restaurant_name ?? req.body?.tenant_name,
         "restaurant_name"
       ),
+      restaurant_phone: validatePhone(req.body?.restaurant_phone ?? req.body?.owner_phone ?? req.body?.phone, "restaurant_phone"),
+      restaurant_address: validateText(req.body?.restaurant_address ?? req.body?.address, "restaurant_address", { max: 300 }),
     };
 
     next();
   } catch (err) {
     next(err);
   }
+};
+
+const validatePhone = (phone, field) => {
+  if (typeof phone !== "string" || phone.trim().length < 5 || phone.trim().length > 30) {
+    throw badRequest(`${field} is required and must be 5 to 30 characters`, "INVALID_PHONE");
+  }
+  return phone.trim();
 };

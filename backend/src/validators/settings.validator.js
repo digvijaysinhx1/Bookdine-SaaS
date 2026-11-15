@@ -12,6 +12,7 @@ const SETTINGS_FIELDS = Object.freeze([
   "email_confirmation",
   "whatsapp_confirmation",
   "is_active",
+  "booking_enabled",
 ]);
 
 const normalizeTime = (value, fieldName) => {
@@ -84,6 +85,7 @@ export const validateSettingsPayload = (body) => {
       "whatsapp_confirmation"
     ),
     is_active: parseBoolean(body.is_active, "is_active"),
+    booking_enabled: parseBoolean(body.booking_enabled, "booking_enabled"),
   };
 
   if (settings.closing_time <= settings.opening_time) {

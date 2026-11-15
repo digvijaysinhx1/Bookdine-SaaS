@@ -4,6 +4,7 @@ import {
   validateReservationCreate,
   validateReservationId,
   validateReservationStatus,
+  validateReservationUpdate,
 } from "../validators/reservation.validator.js";
 
 const router = express.Router();
@@ -11,6 +12,7 @@ const router = express.Router();
 router.get("/", reservationController.getReservations);
 router.get("/:id", validateReservationId, reservationController.getReservation);
 router.post("/", validateReservationCreate, reservationController.createReservation);
+router.put("/:id", validateReservationId, validateReservationUpdate, reservationController.editReservation);
 router.put(
   "/:id/status",
   validateReservationId,

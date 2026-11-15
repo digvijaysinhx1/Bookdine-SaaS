@@ -32,5 +32,6 @@ export const createVerifiedWidgetReservation = async ({
       phone_number: phoneNumber,
     },
     source: "widget",
+    includeCustomerReference: true,
   });
 };

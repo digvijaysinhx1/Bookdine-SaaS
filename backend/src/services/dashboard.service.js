@@ -2,12 +2,33 @@ import { supabaseAdmin } from "../db/index.js";
 import { refreshExpiredReservations } from "./reservationStatus.service.js";
 
 const STATUS_BUCKETS = ["PENDING", "CONFIRMED", "SEATED", "COMPLETED", "CANCELLED", "NO_SHOW"];
+const DEFAULT_TIMEZONE = "Asia/Kolkata";
 
-export const getLocalDateString = (date = new Date()) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+export const getDateStringInTimezone = (date = new Date(), timezone = DEFAULT_TIMEZONE) => {
+  let parts;
+  try {
+    parts = new Intl.DateTimeFormat("en", {
+      timeZone: timezone || DEFAULT_TIMEZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(date);
+  } catch {
+    parts = new Intl.DateTimeFormat("en", {
+      timeZone: DEFAULT_TIMEZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(date);
+  }
+  const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${values.year}-${values.month}-${values.day}`;
+};
+
+export const addCalendarDays = (dateString, days) => {
+  const [year, month, day] = dateString.split("-").map(Number);
+  const result = new Date(Date.UTC(year, month - 1, day + days));
+  return `${result.getUTCFullYear()}-${String(result.getUTCMonth() + 1).padStart(2, "0")}-${String(result.getUTCDate()).padStart(2, "0")}`;
 };
 
 export const summarizeReservations = (reservations, today) => {
@@ -35,26 +56,24 @@ export const summarizeReservations = (reservations, today) => {
   return { today_total: todayReservations.length, upcoming_total: upcomingCount, status_counts: statusCounts, today_reservations: todayReservations };
 };
 
-export const getDashboard = async ({ tenant_id } = {}) => {
+export const getDashboard = async ({ tenant_id, now = new Date() } = {}) => {
+  const { data: tenant, error: tenantError } = await supabaseAdmin
+    .from("tenants").select("name, timezone").eq("id", tenant_id).maybeSingle();
+  if (tenantError) throw new Error(tenantError.message);
+
+  const timezone = tenant?.timezone || DEFAULT_TIMEZONE;
+  const today = getDateStringInTimezone(now, timezone);
+  const throughDate = addCalendarDays(today, 30);
   await refreshExpiredReservations({ tenant_id });
-  const today = getLocalDateString();
-  const horizon = new Date();
-  horizon.setDate(horizon.getDate() + 30);
-  const throughDate = getLocalDateString(horizon);
 
-  const [reservationsResult, tenantResult] = await Promise.all([
-    supabaseAdmin.from("reservations")
-      .select("id, customer_name, guests, reservation_date, start_time, status, tenant_tables!inner(tenant_id, table_number)")
-      .eq("tenant_tables.tenant_id", tenant_id)
-      .gte("reservation_date", today)
-      .lte("reservation_date", throughDate)
-      .order("reservation_date", { ascending: true })
-      .order("start_time", { ascending: true }),
-    supabaseAdmin.from("tenants").select("name").eq("id", tenant_id).maybeSingle(),
-  ]);
+  const { data, error } = await supabaseAdmin.from("reservations")
+    .select("id, customer_name, guests, reservation_date, start_time, status, tenant_tables!inner(tenant_id, table_number)")
+    .eq("tenant_tables.tenant_id", tenant_id)
+    .gte("reservation_date", today)
+    .lte("reservation_date", throughDate)
+    .order("reservation_date", { ascending: true })
+    .order("start_time", { ascending: true });
 
-  if (reservationsResult.error) throw new Error(reservationsResult.error.message);
-  if (tenantResult.error) throw new Error(tenantResult.error.message);
-
-  return { restaurant_name: tenantResult.data?.name || null, ...summarizeReservations(reservationsResult.data || [], today) };
+  if (error) throw new Error(error.message);
+  return { restaurant_name: tenant?.name || null, timezone, ...summarizeReservations(data || [], today) };
 };

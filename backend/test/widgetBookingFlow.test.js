@@ -8,7 +8,6 @@ test("verified widget phone is mapped to reservations.customer_phone", async () 
   let createdInput;
   const result = await createVerifiedWidgetReservation({
     requestId: "request-1",
-    tenantId: "tenant-1",
     phoneNumber: verifiedPhone,
     email: "guest@example.com",
     otp: "123456",
@@ -24,6 +23,7 @@ test("verified widget phone is mapped to reservations.customer_phone", async () 
   assert.deepEqual(result, { id: "reservation-1" });
   assert.equal(createdInput.reservation.phone_number, verifiedPhone);
   const payload = buildReservationInsertPayload({
+    tenantId: "tenant-1",
     tableId: "table-1",
     userId: null,
     reservation: createdInput.reservation,
@@ -31,6 +31,7 @@ test("verified widget phone is mapped to reservations.customer_phone", async () 
     endTime: "19:30",
   });
   assert.equal(payload.customer_phone, verifiedPhone);
+  assert.match(payload.customer_reference, /^[0-9a-f-]{36}$/i);
   assert.equal(payload.customer_email, "guest@example.com");
   assert.equal(payload.source, "online");
 });

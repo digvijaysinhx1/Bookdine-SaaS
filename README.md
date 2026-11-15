@@ -122,6 +122,16 @@ Do not commit `.env` files. They are ignored by the root `.gitignore`.
 
 Run the SQL in `backend/migrations/001_supabase_reservations_realtime.sql` after confirming the existing `reservations` table uses the current `tenant_id`, `date`, `time`, and `status` columns. This adds the active reservation slot uniqueness guard and enables Supabase Realtime for reservation changes.
 
+## Platform Admin (Phase 12)
+
+Apply `backend/migrations/010_platform_admin.sql`. Create the administrator in Supabase Auth first, then use a trusted SQL editor (postgres role) or backend-only setup process to insert the corresponding Auth UUID into `public.platform_admins`. The reviewed SQL template is in `backend/scripts/provision_platform_admin.sql`.
+
+Platform admins have no `public.users` profile or tenant membership. Their authorization is the active `platform_admins.id` row, which references `auth.users.id`. `public.users` and its tenant requirement stay unchanged. Direct access to the admin table is denied to `anon` and `authenticated`; the backend checks it through the service role.
+
+The platform admin login is `/platform-admin/login`; it authenticates through Supabase Auth at `/api/platform-admin/login`. The active admin record is checked on every protected admin request. There is no public admin signup. Set `is_active = false` to suspend access or delete the row to revoke it. Never expose the service role key to the frontend.
+
+Import `backend/postman/Bookdine_Phase12_Platform_Admin.postman_collection.json` for the Phase 12 API requests.
+
 ## Development Commands
 
 Backend commands:
@@ -143,3 +153,6 @@ npm run dev
 npm run build
 npm run preview
 ```
+# Razorpay checkout setup
+
+See [backend/RAZORPAY_SETUP.md](backend/RAZORPAY_SETUP.md) for test-mode credentials, checkout behavior, and server-side verification.

@@ -1,0 +1,5 @@
+import express from "express";
+import * as controller from "../controllers/auditLog.controller.js";
+const router = express.Router();
+router.get("/", controller.tenantList);
+export default router;

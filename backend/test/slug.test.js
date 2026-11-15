@@ -37,10 +37,10 @@ test("unknown slugs return not found", async () => {
 
 test("tenant resolution filters by the requested active slug", async () => {
   const calls = [];
-  const tenant = { id: 23, slug: "north-cafe", name: "North Cafe", status: "active" };
+  const tenant = { id: 23, slug: "north-cafe", name: "North Cafe", is_active: "active" };
   const resolver = createTenantSlugResolver(fakeTenantDb(tenant, calls));
   assert.equal((await resolver("north-cafe")).id, 23);
-  assert.deepEqual(calls, [["tenants"], ["select", "id, slug, name, opening_time, closing_time, max_guest, status"], ["eq", "slug", "north-cafe"], ["eq", "status", "active"], ["maybeSingle"]]);
+  assert.deepEqual(calls, [["tenants"], ["select", "id, slug, name, opening_time, closing_time, max_guest, is_active, booking_enabled, timezone"], ["eq", "slug", "north-cafe"], ["eq", "is_active", "active"], ["maybeSingle"]]);
 });
 
 function fakeTenantDb(data, calls = []) {

@@ -37,6 +37,7 @@ export const getReservation = async (req, res, next) => {
   try {
     const reservation = await reservationService.getReservation({
       tenant_id: req.tenant_id,
+      user_id: req.user?.id,
       id: req.params.id,
     });
 
@@ -53,6 +54,7 @@ export const updateReservationStatus = async (req, res, next) => {
   try {
     const reservation = await reservationService.updateReservationStatus({
       tenant_id: req.tenant_id,
+      user_id: req.user?.id,
       id: req.params.id,
       status: req.body.status,
     });
@@ -70,6 +72,7 @@ export const cancelReservation = async (req, res, next) => {
   try {
     const reservation = await reservationService.cancelReservation({
       tenant_id: req.tenant_id,
+      user_id: req.user?.id,
       id: req.params.id,
     });
 
@@ -80,4 +83,17 @@ export const cancelReservation = async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+};
+
+export const editReservation = async (req, res, next) => {
+  try {
+    const reservation = await reservationService.editReservation({
+      tenant_id: req.tenant_id,
+      user_id: req.user?.id,
+      id: req.params.id,
+      reservation: req.body,
+      table_id: req.body.table_id,
+    });
+    res.status(200).json({ success: true, data: reservation });
+  } catch (err) { next(err); }
 };

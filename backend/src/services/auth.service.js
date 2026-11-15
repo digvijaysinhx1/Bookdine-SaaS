@@ -1,12 +1,13 @@
 import { supabase, supabaseAdmin } from "../db/index.js";
-import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
-import { isRestaurantRole, normalizeRole, ROLES } from "../config/roles.js";
+import { isRestaurantRole, normalizeRole, toDatabaseRole, ROLES } from "../config/roles.js";
 import { conflict, forbidden, unauthorized } from "../utils/httpError.js";
 import { slugify } from "../utils/slug.js";
 import { randomUUID } from "node:crypto";
-
-const PASSWORD_SALT_ROUNDS = 10;
+import { isInactiveAccount } from "../utils/accountStatus.js";
+import { createSupabaseAuthUser, createSupabasePasswordVerifier, deleteSupabaseAuthUser } from "./supabaseAuth.service.js";
+import { emitDomainEvent } from "./domainEvents.service.js";
+import { createAuthSessionClaims, readRefreshSessionClaims } from "../utils/authSession.js";
 
 const getJwtOptions = () => ({
   expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "15m",
@@ -22,12 +23,7 @@ const getJwtSecret = () => {
   return process.env.JWT_SECRET;
 };
 
-const isInactiveUser = (user) =>
-  user.is_active === false ||
-  user.active === false ||
-  ["INACTIVE", "DISABLED", "SUSPENDED"].includes(
-    String(user.status || "").toUpperCase()
-  );
+const isInactiveUser = (user) => isInactiveAccount(user.is_active);
 
 const buildPublicUser = (user) => ({
   id: user.id,
@@ -35,8 +31,6 @@ const buildPublicUser = (user) => ({
   email: user.email,
   role: normalizeRole(user.role),
 });
-
-const getPasswordHash = (user) => user.password_hash || user.password;
 
 const getUsersByEmail = async (email) => {
   const { data: users, error } = await supabaseAdmin
@@ -64,25 +58,7 @@ const getUsersByEmail = async (email) => {
   return user;
 };
 
-const getUserByAuthIdOrEmail = async ({ authUserId, email }) => {
-  const { data: userById, error: idError } = await supabaseAdmin
-    .from("users")
-    .select("*")
-    .eq("id", authUserId)
-    .maybeSingle();
-
-  if (idError) {
-    throw new Error(idError.message);
-  }
-
-  if (userById) {
-    return userById;
-  }
-
-  return getUsersByEmail(email);
-};
-
-const buildAuthResponse = (user) => {
+const buildAuthResponse = (user, session = user.supabaseSession, { rememberMe = false, sessionStartedAt = Math.floor(Date.now() / 1000) } = {}) => {
   if (isInactiveUser(user)) {
     throw forbidden("Account is inactive", "ACCOUNT_INACTIVE");
   }
@@ -96,12 +72,7 @@ const buildAuthResponse = (user) => {
   }
 
   const accessToken = jwt.sign(
-    {
-      sub: String(user.id),
-      user_id: user.id,
-      role: normalizeRole(user.role),
-      token_type: "access",
-    },
+    createAuthSessionClaims({ userId: user.id, role: normalizeRole(user.role), rememberMe, sessionStartedAt }),
     getJwtSecret(),
     getJwtOptions()
   );
@@ -110,46 +81,27 @@ const buildAuthResponse = (user) => {
     access_token: accessToken,
     token_type: "Bearer",
     expires_in: process.env.JWT_ACCESS_EXPIRES_IN || "15m",
+    refresh_token: session?.refresh_token || null,
     user: buildPublicUser(user),
   };
 };
 
-const verifySupabasePassword = async ({ email, password }) => {
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email,
-    password,
-  });
+const verifySupabasePassword = createSupabasePasswordVerifier({ authClient: supabase, profileClient: supabaseAdmin });
 
-  if (error || !data?.user?.id) {
-    throw unauthorized("Invalid email or password", "INVALID_CREDENTIALS");
-  }
-
-  return getUserByAuthIdOrEmail({
-    authUserId: data.user.id,
-    email,
-  });
+export const login = async ({ email, password, remember_me = false }) => {
+  await getUsersByEmail(email);
+  return buildAuthResponse(await verifySupabasePassword({ email, password }), undefined, { rememberMe: remember_me === true });
 };
 
-export const login = async ({ email, password }) => {
-  const user = await getUsersByEmail(email);
-  const passwordHash = getPasswordHash(user);
-
-  if (!passwordHash) {
-    const supabaseUser = await verifySupabasePassword({ email, password });
-    return buildAuthResponse(supabaseUser);
-  }
-
-  const isMatch = await bcrypt.compare(password, passwordHash);
-  if (!isMatch) {
-    try {
-      const supabaseUser = await verifySupabasePassword({ email, password });
-      return buildAuthResponse(supabaseUser);
-    } catch {
-      throw unauthorized("Invalid email or password", "INVALID_CREDENTIALS");
-    }
-  }
-
-  return buildAuthResponse(user);
+export const refresh = async ({ refresh_token, access_token }) => {
+  const previousSession = readRefreshSessionClaims({ accessToken: access_token });
+  const { data, error } = await supabase.auth.refreshSession({ refresh_token });
+  if (error || !data?.user?.id || !data?.session) throw unauthorized("Your session has expired. Please sign in again.", "INVALID_REFRESH_TOKEN");
+  const { data: profile, error: profileError } = await supabaseAdmin.from("users").select("*").eq("id", data.user.id).maybeSingle();
+  if (profileError) throw new Error(profileError.message);
+  if (!profile) throw unauthorized("Account profile was not found", "USER_PROFILE_NOT_FOUND");
+  if (String(profile.id) !== String(data.user.id) || String(previousSession.userId) !== String(data.user.id)) throw unauthorized("The login session is invalid. Please sign in again.", "INVALID_REFRESH_SESSION");
+  return buildAuthResponse(profile, data.session, previousSession);
 };
 
 const ensureEmailIsAvailable = async (email) => {
@@ -171,8 +123,11 @@ const ensureEmailIsAvailable = async (email) => {
 export const register = async ({
   owner_name,
   owner_email,
+  owner_phone,
   password,
   restaurant_name,
+  restaurant_phone,
+  restaurant_address,
 }) => {
   await ensureEmailIsAvailable(owner_email);
 
@@ -185,10 +140,13 @@ export const register = async ({
     const inserted = await supabaseAdmin.from("tenants").insert({
       name: restaurant_name,
       slug,
+      email: owner_email,
+      phone: restaurant_phone,
+      address: restaurant_address,
       opening_time: "09:00",
       closing_time: "22:00",
       max_guest: 15,
-      status: "active",
+      is_active: "active",
     }).select("id").single();
     tenant = inserted.data;
     tenantError = inserted.error;
@@ -199,36 +157,52 @@ export const register = async ({
     throw new Error(tenantError.message);
   }
 
-  const passwordHash = await bcrypt.hash(password, PASSWORD_SALT_ROUNDS);
-
-  const userPayload = {
-    tenant_id: tenant.id,
-    name: owner_name,
-    email: owner_email,
-    role: ROLES.RESTAURANT_ADMIN,
-    password: passwordHash,
-    is_active: true,
-  };
-
-  const { data: user, error: userError } = await supabaseAdmin
-    .from("users")
-    .insert(userPayload)
-    .select("*")
-    .single();
-
-  if (userError) {
-    await supabaseAdmin.from("tenants").delete().eq("id", tenant.id);
-
-    if (userError.code === "23505") {
-      throw conflict("An account with this email already exists", "DUPLICATE_EMAIL");
+  let authUser;
+  let profile;
+  try {
+    authUser = await createSupabaseAuthUser({ adminClient: supabaseAdmin, email: owner_email, password, name: owner_name });
+    const { data, error } = await supabaseAdmin.from("users").insert({
+      id: authUser.id,
+      tenant_id: tenant.id,
+      name: owner_name,
+      email: owner_email,
+      phone: owner_phone,
+      role: toDatabaseRole(ROLES.RESTAURANT_ADMIN),
+      is_active: "active",
+    }).select("*").single();
+    if (error) {
+      if (error.code === "23505") throw conflict("An account with this email already exists", "DUPLICATE_EMAIL");
+      throw new Error(error.message);
     }
-
-    throw new Error(userError.message);
+    profile = data;
+    await emitDomainEvent({ tenantId: tenant.id, actorType: "restaurant_user", actorId: profile.id, action: "restaurant.registered", operation: "CREATE", resourceType: "restaurant", resourceId: tenant.id, after: { name: restaurant_name, slug }, notification: { type: "restaurant.registered", title: "New restaurant registered", message: `${restaurant_name} registered and may need review.`, actionUrl: `/platform-admin/restaurants/${slug}` }, notifyPlatformAdmins: true });
+    const { error: activityError } = await supabaseAdmin.from("platform_activity").insert({
+      actor_user_id: profile.id, action: "restaurant.registered", target_type: "restaurant", target_id: slug,
+      details: { name: restaurant_name, slug },
+    });
+    if (activityError) console.error("Could not record restaurant registration activity", activityError);
+    return buildAuthResponse(profile);
+  } catch (error) {
+    if (authUser?.id || profile?.id) {
+      const { error: profileCleanupError } = await supabaseAdmin.from("users").delete().eq("id", authUser?.id || profile.id);
+      if (profileCleanupError) console.error("Could not clean up failed owner profile creation", profileCleanupError);
+    }
+    if (authUser?.id) {
+      try { await deleteSupabaseAuthUser(supabaseAdmin, authUser.id); }
+      catch (cleanupError) { console.error("Could not clean up orphaned Supabase Auth user", cleanupError); }
+    }
+    const { error: tenantCleanupError } = await supabaseAdmin.from("tenants").delete().eq("id", tenant.id);
+    if (tenantCleanupError) console.error("Could not clean up tenant after failed owner registration", tenantCleanupError);
+    throw error;
   }
-
-  return buildAuthResponse(user);
 };
 
-export const logout = async () => ({
-  message: "Logged out successfully. Discard the access token on the client.",
-});
+export const logout = async ({ refresh_token } = {}) => {
+  if (typeof refresh_token === "string" && refresh_token.length > 20) {
+    try {
+      const { data } = await supabase.auth.refreshSession({ refresh_token });
+      if (data?.session?.access_token) await supabaseAdmin.auth.admin.signOut(data.session.access_token, "local");
+    } catch { /* Local logout still succeeds if the remote session is already expired. */ }
+  }
+  return { message: "Logged out successfully." };
+};

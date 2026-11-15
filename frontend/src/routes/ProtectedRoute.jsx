@@ -5,7 +5,7 @@ import { useAuth } from "../hooks/useAuth.js";
 import Loader from "../components/Loader.jsx";
 
 const ProtectedRoute = ({ allowedRoles = RESTAURANT_ROLES }) => {
-  const { isAuthenticated, isInitializing, user } = useAuth();
+  const { isAuthenticated, isInitializing, user, authError } = useAuth();
   const location = useLocation();
 
   if (isInitializing) {
@@ -17,7 +17,7 @@ const ProtectedRoute = ({ allowedRoles = RESTAURANT_ROLES }) => {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to={ROUTES.login} replace state={{ from: location }} />;
+    return <Navigate to={ROUTES.login} replace state={{ from: location, message: authError }} />;
   }
 
   if (allowedRoles.length && !allowedRoles.includes(user.role)) {

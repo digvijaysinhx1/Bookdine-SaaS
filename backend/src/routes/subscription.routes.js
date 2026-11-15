@@ -1,0 +1,13 @@
+import express from "express";
+import * as controller from "../controllers/subscription.controller.js";
+import roleMiddleware from "../middlewares/role.middleware.js";
+import { ROLES } from "../config/roles.js";
+import { validateCheckoutRequest, validatePaymentVerification } from "../validators/subscriptionPayment.validator.js";
+import { paymentVerificationRateLimit } from "../services/payment/paymentRateLimit.middleware.js";
+const router = express.Router();
+router.get("/", controller.current);
+router.get("/entitlements", controller.entitlements);
+router.get("/usage", controller.usage);
+router.post("/checkout", roleMiddleware([ROLES.RESTAURANT_ADMIN]), validateCheckoutRequest, controller.createCheckout);
+router.post("/payments/verify", paymentVerificationRateLimit, roleMiddleware([ROLES.RESTAURANT_ADMIN]), validatePaymentVerification, controller.verifyPayment);
+export default router;

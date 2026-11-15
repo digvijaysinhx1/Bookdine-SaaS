@@ -1,11 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getLocalDateString, summarizeReservations } from "../src/services/dashboard.service.js";
+import { addCalendarDays, getDateStringInTimezone, summarizeReservations } from "../src/services/dashboard.service.js";
 import { normalizeReservation, validateReservationFilters } from "../src/services/reservation.service.js";
 
-test("dashboard uses local calendar date and summarizes status and today rows", () => {
-  const today = getLocalDateString(new Date(2026, 9, 28, 23, 59));
-  assert.equal(today, "2026-10-28");
+test("dashboard derives date boundaries in the tenant timezone", () => {
+  const instant = new Date("2026-10-28T20:00:00.000Z");
+  const today = getDateStringInTimezone(instant, "Asia/Kolkata");
+  assert.equal(today, "2026-10-29");
+  assert.equal(getDateStringInTimezone(instant, "America/Los_Angeles"), "2026-10-28");
+  assert.equal(addCalendarDays("2026-10-29", 30), "2026-11-28");
+});
+
+test("dashboard summarizes statuses and today's reservation rows", () => {
+  const today = "2026-10-28";
   const result = summarizeReservations([
     { id: 1, customer_name: "A", guests: 2, reservation_date: today, start_time: "19:00:00", status: "CONFIRMED", tenant_tables: { tenant_id: 9, table_number: "T1" } },
     { id: 2, customer_name: "B", guests: 4, reservation_date: "2026-10-29", start_time: "20:00:00", status: "SEATED" },

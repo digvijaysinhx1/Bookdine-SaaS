@@ -15,6 +15,10 @@
       "name": "Modified APIs",
       "item": [
         {
+          "name": "Register restaurant owner with Supabase Auth",
+          "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"owner_name\": \"Restaurant Owner\",\n  \"owner_email\": \"owner@example.com\",\n  \"owner_phone\": \"+91 98765 43210\",\n  \"password\": \"replace-with-password\",\n  \"restaurant_name\": \"Example Bistro\",\n  \"restaurant_phone\": \"+91 98765 43211\",\n  \"restaurant_address\": \"Bengaluru, India\"\n}" }, "url": "{{baseUrl}}/auth/register", "description": "Creates the owner through Supabase Auth Admin and inserts a matching users profile using the Auth UUID. Required profile/tenant phone and address fields must be provided. The response contains no tenant ID." }
+        },
+        {
           "name": "Owner login (response no longer includes tenant_id)",
           "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"owner@example.com\",\n  \"password\": \"replace-with-password\"\n}" }, "url": "{{baseUrl}}/auth/login", "description": "200 returns access_token, token_type, expires_in, and a user object without tenant_id. Failure: 401 for invalid credentials." },
           "response": [{ "name": "Success", "originalRequest": { "method": "POST", "url": "{{baseUrl}}/auth/login" }, "status": "OK", "code": 200, "header": [{ "key": "Content-Type", "value": "application/json" }], "body": "{\n  \"success\": true,\n  \"data\": {\n    \"access_token\": \"<jwt>\",\n    \"token_type\": \"Bearer\",\n    \"expires_in\": \"15m\",\n    \"user\": { \"id\": 1, \"name\": \"Restaurant Owner\", \"email\": \"owner@example.com\", \"role\": \"RESTAURANT_ADMIN\" }\n  }\n}" }]
@@ -48,8 +52,8 @@
         },
         {
           "name": "Create staff account (owner only)",
-          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Taylor Team\",\n  \"email\": \"taylor@example.com\",\n  \"password\": \"replace-with-12-or-more-characters\",\n  \"role\": \"STAFF\"\n}" }, "url": "{{baseUrl}}/staff", "description": "Creates a same-tenant STAFF or MANAGER account. Password is hashed before storage. Owner role assignment, tenant fields, and public staff registration are unsupported. 400 for invalid role/password; 403 for non-owner." },
-          "response": [{ "name": "Success", "originalRequest": { "method": "POST", "url": "{{baseUrl}}/staff" }, "status": "Created", "code": 201, "header": [{ "key": "Content-Type", "value": "application/json" }], "body": "{\n  \"success\": true,\n  \"data\": { \"name\": \"Taylor Team\", \"email\": \"taylor@example.com\", \"role\": \"STAFF\", \"is_active\": true, \"created_at\": \"2026-10-28T12:00:00.000Z\" }\n}" }]
+          "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Taylor Team\",\n  \"email\": \"taylor@example.com\",\n  \"phone\": \"+91 98765 43212\",\n  \"password\": \"replace-with-12-or-more-characters\",\n  \"role\": \"STAFF\"\n}" }, "url": "{{baseUrl}}/staff", "description": "Creates a same-tenant STAFF or MANAGER Supabase Auth account and matching users profile. Password is sent to Supabase Auth Admin only and is not stored in public.users. A phone is required by the current users schema. Owner role assignment and client-supplied tenant association are unsupported. 400 for invalid fields; 403 for non-owner." },
+          "response": [{ "name": "Success", "originalRequest": { "method": "POST", "url": "{{baseUrl}}/staff" }, "status": "Created", "code": 201, "header": [{ "key": "Content-Type", "value": "application/json" }], "body": "{\n  \"success\": true,\n  \"data\": { \"name\": \"Taylor Team\", \"email\": \"taylor@example.com\", \"phone\": \"+91 98765 43212\", \"role\": \"STAFF\", \"is_active\": true, \"created_at\": \"2026-11-01T12:00:00.000Z\" }\n}" }]
         }
       ]
     }

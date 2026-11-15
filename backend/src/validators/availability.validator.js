@@ -36,6 +36,13 @@ const parseGuests = (value) => {
 const parseSource = (value) =>
   value === "dashboard" ? "dashboard" : "widget";
 
+const parseReservationId = (value) => {
+  if (value == null || value === "") return undefined;
+  const id = String(value);
+  if (/^[1-9]\d*$/.test(id) || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) return id;
+  throw badRequest("exclude_reservation_id is invalid", "INVALID_ID");
+};
+
 export const validateAvailabilityQuery = (req, res, next) => {
   try {
     req.query = {
@@ -43,6 +50,7 @@ export const validateAvailabilityQuery = (req, res, next) => {
       date: parseDate(req.query?.date),
       guests: parseGuests(req.query?.guests),
       source: parseSource(req.query?.source),
+      exclude_reservation_id: parseReservationId(req.query?.exclude_reservation_id),
     };
 
     next();

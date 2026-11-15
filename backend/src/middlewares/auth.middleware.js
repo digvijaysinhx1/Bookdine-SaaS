@@ -2,6 +2,8 @@ import jwt from "jsonwebtoken";
 import { supabaseAdmin } from "../db/index.js";
 import { isRestaurantRole, normalizeRole } from "../config/roles.js";
 import { forbidden, unauthorized } from "../utils/httpError.js";
+import { isInactiveAccount } from "../utils/accountStatus.js";
+import { assertRememberMeSessionAge } from "../utils/authSession.js";
 
 export default async (req, res, next) => {
   try {
@@ -21,6 +23,8 @@ export default async (req, res, next) => {
       issuer: process.env.JWT_ISSUER || "bookdine-api",
       audience: process.env.JWT_AUDIENCE || "bookdine-restaurant",
     });
+
+    assertRememberMeSessionAge(decoded);
 
     if (decoded.token_type !== "access") {
       throw unauthorized("Invalid token type", "INVALID_TOKEN_TYPE");
@@ -44,14 +48,7 @@ export default async (req, res, next) => {
       throw unauthorized("User no longer exists", "USER_NOT_FOUND");
     }
 
-    const inactive =
-      user.is_active === false ||
-      user.active === false ||
-      ["INACTIVE", "DISABLED", "SUSPENDED"].includes(
-        String(user.status || "").toUpperCase()
-      );
-
-    if (inactive) {
+    if (isInactiveAccount(user.is_active)) {
       throw forbidden("Account is inactive", "ACCOUNT_INACTIVE");
     }
 

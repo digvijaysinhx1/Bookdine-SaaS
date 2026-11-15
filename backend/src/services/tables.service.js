@@ -1,5 +1,7 @@
 import { supabaseAdmin } from "../db/index.js";
 import { conflict, HttpError } from "../utils/httpError.js";
+import { emitDomainEvent } from "./domainEvents.service.js";
+import { assertFeatureEnabled, assertLimitAllowsIncrement } from "./entitlement.service.js";
 
 const TABLE_COLUMNS = [
   "id",
@@ -37,6 +39,7 @@ const normalizeTable = (table) => ({
   capacity: table.capacity,
   location: DEFAULT_LOCATION,
   is_active: table.status !== "inactive",
+  availability_status: table.status,
   status: toApiStatus(table.status),
 });
 
@@ -141,6 +144,11 @@ export const createTable = async ({ tenant_id, user_id, table } = {}) => {
   requireTenant(tenant_id);
   requireUser(user_id);
 
+  await assertFeatureEnabled({ tenantId: tenant_id, entitlementKey: "table_management" });
+  const { count, error: usageError } = await supabaseAdmin.from(DB_TABLE).select("id", { count: "exact", head: true }).eq("tenant_id", tenant_id);
+  if (usageError) throw new Error(usageError.message);
+  await assertLimitAllowsIncrement({ tenantId: tenant_id, entitlementKey: "max_tables", currentUsage: count || 0 });
+
   await throwIfDuplicateTableNumber({
     tenant_id,
     table_number: table.table_number,
@@ -166,14 +174,20 @@ export const createTable = async ({ tenant_id, user_id, table } = {}) => {
       );
     }
 
+    if (error.code === "P0001") throw new HttpError(403, "Table capacity could not be increased under the current subscription", error.message);
+
     throw new Error(error.message);
   }
 
-  return normalizeTable(data);
+  const result = normalizeTable(data);
+  await emitDomainEvent({ tenantId: tenant_id, actorType: "restaurant_user", actorId: user_id, action: "table.created", operation: "CREATE", resourceType: "table", resourceId: data.id, after: { table_number: data.table_number, capacity: data.capacity, status: data.status } });
+  return result;
 };
 
-export const updateTable = async ({ id, tenant_id, table } = {}) => {
+export const updateTable = async ({ id, tenant_id, user_id, table } = {}) => {
   requireTenant(tenant_id);
+  await assertFeatureEnabled({ tenantId: tenant_id, entitlementKey: "table_management" });
+  const beforeRow = await getTableById({ id, tenant_id });
 
   if (table.table_number) {
     await throwIfDuplicateTableNumber({
@@ -221,11 +235,16 @@ export const updateTable = async ({ id, tenant_id, table } = {}) => {
     throw notFound();
   }
 
+  const before = { table_number: beforeRow.table_number, capacity: beforeRow.capacity, status: beforeRow.status };
+  const after = { table_number: data.table_number, capacity: data.capacity, status: data.status };
+  if (JSON.stringify(before) !== JSON.stringify(after)) await emitDomainEvent({ tenantId: tenant_id, actorType: "restaurant_user", actorId: user_id, action: "table.updated", operation: "UPDATE", resourceType: "table", resourceId: data.id, before, after });
   return normalizeTable(data);
 };
 
-export const deleteTable = async ({ id, tenant_id } = {}) => {
+export const deleteTable = async ({ id, tenant_id, user_id } = {}) => {
   requireTenant(tenant_id);
+  await assertFeatureEnabled({ tenantId: tenant_id, entitlementKey: "table_management" });
+  const beforeRow = await getTableById({ id, tenant_id });
 
   const { data, error } = await supabaseAdmin
     .from(DB_TABLE)
@@ -243,5 +262,6 @@ export const deleteTable = async ({ id, tenant_id } = {}) => {
     throw notFound();
   }
 
+  await emitDomainEvent({ tenantId: tenant_id, actorType: "restaurant_user", actorId: user_id, action: "table.deleted", operation: "DELETE", resourceType: "table", resourceId: data.id, before: { table_number: beforeRow.table_number, capacity: beforeRow.capacity, status: beforeRow.status } });
   return data;
 };

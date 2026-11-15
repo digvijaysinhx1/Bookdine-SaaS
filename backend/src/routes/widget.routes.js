@@ -4,6 +4,7 @@ import { validateAvailabilityQuery } from "../validators/availability.validator.
 import { validateReservationCreate } from "../validators/reservation.validator.js";
 import * as widgetService from "../services/widget.service.js";
 import { badRequest } from "../utils/httpError.js";
+import * as subscriptionController from "../controllers/subscription.controller.js";
 
 const router = express.Router();
 const slug = (req, res, next) => {
@@ -44,10 +45,40 @@ const validateBooking = (req, res, next) => {
     } catch (validationError) { next(validationError); }
   });
 };
+const isUuid = (value) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+const validateManagementDetails = (body) => {
+  const reference = body?.reference;
+  const emailValue = email(body?.contact_email);
+  const phoneNumber = widgetService.normalizePhoneNumber(body?.contact_phone);
+  if (!isUuid(reference)) throw badRequest("Reservation reference is invalid", "INVALID_REFERENCE");
+  return { reference, email: emailValue, phoneNumber };
+};
+const validateManagementOtpRequest = (req, res, next) => {
+  try { req.body = validateManagementDetails(req.body); next(); }
+  catch (error) { next(error); }
+};
+const validateManagementRequest = (req, res, next) => {
+  const original = req.body || {};
+  try {
+    const details = validateManagementDetails(original);
+    if (!isUuid(original.request_id) || !/^\d{6}$/.test(String(original.otp || ""))) throw badRequest("A valid request_id and six-digit otp are required", "INVALID_OTP");
+    if (!["view", "update", "cancel"].includes(original.action)) throw badRequest("action must be view, update, or cancel", "INVALID_ACTION");
+    if (original.action !== "update") { req.body = { ...details, request_id: original.request_id, otp: original.otp, action: original.action }; return next(); }
+    req.body = { ...(original.reservation || {}), source: "widget" };
+    validateReservationCreate(req, res, (error) => {
+      if (error) return next(error);
+      req.body = { ...req.body, ...details, request_id: original.request_id, otp: original.otp, action: original.action };
+      next();
+    });
+  } catch (error) { next(error); }
+};
 
 router.get("/restaurants/:slug", slug, controller.restaurant);
+router.get("/plans", subscriptionController.publicPlans);
 router.get("/restaurants/:slug/slots", slug, validateAvailabilityQuery, controller.slots);
 router.post("/restaurants/:slug/otp", slug, validateOtpRequest, controller.sendOtp);
 router.post("/restaurants/:slug/bookings", slug, validateBooking, controller.book);
+router.post("/restaurants/:slug/manage/otp", slug, validateManagementOtpRequest, controller.sendManagementOtp);
+router.post("/restaurants/:slug/manage", slug, validateManagementRequest, controller.manageReservation);
 
 export default router;

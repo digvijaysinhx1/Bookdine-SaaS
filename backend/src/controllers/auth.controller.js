@@ -18,9 +18,16 @@ export const login = async (req, res, next) => {
   }
 };
 
+export const refresh = async (req, res, next) => {
+  try {
+    const result = await authService.refresh(req.body);
+    res.status(200).json({ success: true, data: result });
+  } catch (err) { next(err); }
+};
+
 export const logout = async (req, res, next) => {
   try {
-    const result = await authService.logout();
+    const result = await authService.logout(req.body);
     res.status(200).json({ success: true, data: result });
   } catch (err) {
     next(err);

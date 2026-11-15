@@ -18,3 +18,9 @@ const ROLE_ALIASES = Object.freeze({
 export const normalizeRole = (role) => ROLE_ALIASES[String(role || "")];
 
 export const isRestaurantRole = (role) => RESTAURANT_ROLES.includes(normalizeRole(role));
+
+export const toDatabaseRole = (role) => ({
+  [ROLES.RESTAURANT_ADMIN]: "owner",
+  [ROLES.MANAGER]: "manager",
+  [ROLES.STAFF]: "staff",
+})[normalizeRole(role)];

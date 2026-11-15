@@ -2,19 +2,23 @@ import { API_BASE_URL } from "../constants/api.js";
 import { ApiError } from "./errorMapper.js";
 
 let authFailureHandler = null;
+let authTokenProvider = null;
 
 export const setAuthFailureHandler = (handler) => {
   authFailureHandler = handler;
 };
 
+export const setAuthTokenProvider = (provider) => { authTokenProvider = provider; };
+
 const AUTH_FAILURE_CODES = new Set([
-  "TOKEN_REQUIRED",
   "TOKEN_EXPIRED",
   "INVALID_TOKEN",
   "STALE_TOKEN",
   "USER_NOT_FOUND",
   "INVALID_TOKEN_TYPE",
   "INVALID_TOKEN_CLAIMS",
+  "SESSION_MAX_AGE_EXCEEDED",
+  "INVALID_SESSION_CLAIMS",
 ]);
 
 const buildUrl = (endpoint) => {
@@ -32,31 +36,40 @@ export const apiClient = async (
     ...headers,
   };
 
-  if (token) {
-    requestHeaders.Authorization = `Bearer ${token}`;
+  const currentToken = token && authTokenProvider ? await authTokenProvider(token) : token;
+  if (currentToken) {
+    requestHeaders.Authorization = `Bearer ${currentToken}`;
   }
 
-  let response;
+  const sendRequest = async () => {
+    try {
+      return await fetch(buildUrl(endpoint), {
+        method,
+        headers: requestHeaders,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      throw new ApiError("Network request failed", {
+        isNetworkError: true,
+        code: "NETWORK_ERROR",
+      });
+    }
+  };
+  const readPayload = async (response) => {
+    try { return await response.json(); }
+    catch { return null; }
+  };
 
-  try {
-    response = await fetch(buildUrl(endpoint), {
-      method,
-      headers: requestHeaders,
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  } catch {
-    throw new ApiError("Network request failed", {
-      isNetworkError: true,
-      code: "NETWORK_ERROR",
-    });
-  }
+  let response = await sendRequest();
+  let payload = await readPayload(response);
 
-  let payload = null;
-
-  try {
-    payload = await response.json();
-  } catch {
-    payload = null;
+  if (!skipAuthFailure && response.status === 401 && payload?.error?.code === "TOKEN_EXPIRED" && currentToken && authTokenProvider) {
+    const refreshedToken = await authTokenProvider(currentToken);
+    if (refreshedToken && refreshedToken !== currentToken) {
+      requestHeaders.Authorization = `Bearer ${refreshedToken}`;
+      response = await sendRequest();
+      payload = await readPayload(response);
+    }
   }
 
   if (!response.ok) {

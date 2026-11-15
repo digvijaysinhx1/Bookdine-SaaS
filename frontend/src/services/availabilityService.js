@@ -24,8 +24,8 @@ export const getAvailability = async (token, { date, guests, source }) => {
   return response.data;
 };
 
-export const getTimeSlots = async (token, { date, guests, source }) => {
-  const url = buildUrlWithParams(AVAILABILITY_ENDPOINTS.getTimeSlots, { date, guests, source });
+export const getTimeSlots = async (token, { date, guests, source, excludeReservationId }) => {
+  const url = buildUrlWithParams(AVAILABILITY_ENDPOINTS.getTimeSlots, { date, guests, source, exclude_reservation_id: excludeReservationId });
   const response = await apiClient(url, {
     method: "GET",
     token,

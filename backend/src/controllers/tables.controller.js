@@ -37,6 +37,7 @@ export const updateTable = async (req, res, next) => {
     const table = await tablesService.updateTable({
       id: req.params.id,
       tenant_id: req.tenant_id,
+      user_id: req.user?.id,
       table: req.body,
     });
 
@@ -54,6 +55,7 @@ export const deleteTable = async (req, res, next) => {
     await tablesService.deleteTable({
       id: req.params.id,
       tenant_id: req.tenant_id,
+      user_id: req.user?.id,
     });
 
     res.status(200).json({

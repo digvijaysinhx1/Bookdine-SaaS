@@ -2,59 +2,81 @@ import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "../../hooks/useAuth.js";
 import { createStaff, getStaff } from "../../services/staffService.js";
 import Button from "../../components/Button.jsx";
-import ErrorMessage from "../../components/ErrorMessage.jsx";
+import Alert from "../../components/Alert.jsx";
 import Input from "../../components/Input.jsx";
+import Select from "../../components/Select.jsx";
 import Loader from "../../components/Loader.jsx";
+import ErrorState from "../../components/ErrorState.jsx";
+import EmptyState from "../../components/EmptyState.jsx";
+import Card from "../../components/Card.jsx";
+import PageContainer from "../../components/PageContainer.jsx";
+import PageHeader from "../../components/PageHeader.jsx";
+import Dialog from "../../components/Dialog.jsx";
+import StatusBadge from "../../components/StatusBadge.jsx";
 import { ROLE_LABELS, ROLES } from "../../constants/roles.js";
+import { ResponsiveTable, Table, TableHeader, TableBody, TableRow, TableHead, TableCell, TableCaption } from "../../components/Table.jsx";
 
+const emptyForm = () => ({ name: "", email: "", phone: "", password: "", role: ROLES.STAFF });
 const Staff = () => {
   const { accessToken } = useAuth();
   const [staff, setStaff] = useState([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
-  const [form, setForm] = useState({ name: "", email: "", password: "", role: ROLES.STAFF });
+  const [showCreate, setShowCreate] = useState(false);
+  const [form, setForm] = useState(emptyForm);
 
-  const loadStaff = useCallback(async () => {
-    setLoading(true); setError(null);
+  const loadStaff = useCallback(async ({ showLoading = true } = {}) => {
+    if (showLoading) setLoading(true);
+    setError("");
     try { setStaff(await getStaff(accessToken)); }
     catch (err) { setError(err.message || "Unable to load staff accounts"); }
-    finally { setLoading(false); }
+    finally { if (showLoading) setLoading(false); }
   }, [accessToken]);
-
   useEffect(() => { loadStaff(); }, [loadStaff]);
 
   const handleSubmit = async (event) => {
-    event.preventDefault(); setError(null); setSuccess(""); setSubmitting(true);
+    event.preventDefault(); setError(""); setSuccess(""); setSubmitting(true);
     try {
       await createStaff(accessToken, form);
-      setForm({ name: "", email: "", password: "", role: ROLES.STAFF });
-      setSuccess("Staff account created. Share the temporary password with the staff member securely.");
-      await loadStaff();
+      setForm(emptyForm()); setShowCreate(false);
+      setSuccess("Staff account created. Share the temporary password securely with the staff member.");
+      await loadStaff({ showLoading: false });
     } catch (err) { setError(err.message || "Unable to create staff account"); }
     finally { setSubmitting(false); }
   };
 
-  return <div className="mx-auto max-w-6xl space-y-6">
-    <header><h1 className="text-2xl font-semibold text-text-primary">Staff management</h1><p className="mt-1 text-sm text-text-secondary">Create accounts for your restaurant team. Passwords are stored as secure hashes.</p></header>
-    {error && <ErrorMessage message={error} />}
-    {success && <p role="status" className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">{success}</p>}
-    <section className="rounded-xl border border-border bg-surface p-5 shadow-sm">
-      <h2 className="mb-4 text-lg font-semibold text-text-primary">Create staff account</h2>
+  return <PageContainer flush className="max-w-none">
+    <div className="mx-auto max-w-7xl space-y-6">
+      <PageHeader title="Staff management" description="Manage your restaurant team and their roles." action={<Button onClick={() => { setError(""); setShowCreate(true); }}>Add staff member</Button>} />
+      {error && !showCreate && staff.length > 0 ? <Alert variant="error" title="Staff management update failed">{error}</Alert> : null}
+      {success ? <Alert variant="success">{success}</Alert> : null}
+
+      <Card title="Restaurant team" description="Team members assigned to this restaurant." actions={<Button variant="secondary" size="sm" onClick={() => loadStaff()} disabled={loading}>Refresh</Button>} contentClassName="p-0">
+        {loading ? <Loader variant="section" label="Loading staff…" /> : error && staff.length === 0 ? <div className="p-4 sm:p-6"><ErrorState title="Staff could not be loaded" description={error} onRetry={() => loadStaff()} /></div> : staff.length === 0 ? <div className="p-4 sm:p-6"><EmptyState title="No staff members yet" description="Add staff accounts for your restaurant team." action={<Button onClick={() => { setError(""); setShowCreate(true); }}>Add staff member</Button>} /></div> : <>
+          <div className="hidden md:block"><ResponsiveTable className="rounded-none border-0"><Table><TableCaption className="sr-only">Restaurant staff members</TableCaption><TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Email</TableHead><TableHead>Phone</TableHead><TableHead>Role</TableHead><TableHead>Status</TableHead></TableRow></TableHeader>
+            <TableBody>{staff.map((member) => <TableRow key={member.email}><TableCell className="font-medium">{member.name}</TableCell><TableCell>{member.email}</TableCell><TableCell>{member.phone || "—"}</TableCell><TableCell>{ROLE_LABELS[member.role] || member.role}</TableCell><TableCell><StatusBadge status={member.is_active === false ? "inactive" : "active"} /></TableCell></TableRow>)}</TableBody>
+          </Table></ResponsiveTable></div>
+          <ul className="divide-y divide-border md:hidden" aria-label="Restaurant staff">
+            {staff.map((member) => <li key={member.email} className="p-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate font-semibold text-text-primary">{member.name}</p><p className="mt-1 break-all text-sm text-text-secondary">{member.email}</p>{member.phone ? <p className="mt-1 text-sm text-text-secondary">{member.phone}</p> : null}<p className="mt-2 text-xs font-medium text-text-secondary">{ROLE_LABELS[member.role] || member.role}</p></div><StatusBadge status={member.is_active === false ? "inactive" : "active"} /></div></li>)}
+          </ul>
+        </>}
+      </Card>
+    </div>
+
+    <Dialog open={showCreate} onClose={() => !submitting && setShowCreate(false)} title="Add staff member" description="Create a restaurant account with an assigned role." size="md" closeOnBackdrop={!submitting} closeOnEscape={!submitting}>
+      {error ? <Alert variant="error" className="mb-4">{error}</Alert> : null}
       <form onSubmit={handleSubmit} className="grid gap-4 sm:grid-cols-2">
-        <Input label="Full name" value={form.name} maxLength={120} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required />
-        <Input label="Email" type="email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} required />
-        <Input label="Temporary password" type="password" minLength={12} maxLength={128} hint="At least 12 characters. Share it securely." value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} required />
-        <label className="text-sm font-medium text-text-secondary">Role<select value={form.role} onChange={(event) => setForm((current) => ({ ...current, role: event.target.value }))} className="mt-1 block w-full rounded-lg border border-border bg-white px-3 py-2 text-text-primary"><option value={ROLES.STAFF}>Staff</option><option value={ROLES.MANAGER}>Manager</option></select></label>
-        <div className="sm:col-span-2"><Button type="submit" isLoading={submitting} disabled={submitting}>Create account</Button></div>
+        <Input id="staff-name" label="Full name" value={form.name} maxLength={120} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required />
+        <Input id="staff-email" label="Email" type="email" autoComplete="email" value={form.email} onChange={(event) => setForm((current) => ({ ...current, email: event.target.value }))} required />
+        <Input id="staff-phone" label="Phone" type="tel" autoComplete="tel" value={form.phone} maxLength={30} onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))} required />
+        <Input id="staff-password" label="Temporary password" type="password" autoComplete="new-password" minLength={12} maxLength={128} hint="At least 12 characters. Share it securely after account creation." value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} required />
+        <Select id="staff-role" label="Role" value={form.role} onChange={(event) => setForm((current) => ({ ...current, role: event.target.value }))} required className="sm:col-span-2"><option value={ROLES.STAFF}>Staff</option><option value={ROLES.MANAGER}>Manager</option></Select>
+        <div className="flex flex-col-reverse gap-2 pt-2 sm:col-span-2 sm:flex-row sm:justify-end"><Button type="button" variant="secondary" onClick={() => setShowCreate(false)} disabled={submitting}>Cancel</Button><Button type="submit" isLoading={submitting}>Create account</Button></div>
       </form>
-    </section>
-    <section className="overflow-hidden rounded-xl border border-border bg-surface shadow-sm">
-      <div className="flex items-center justify-between border-b border-border px-5 py-4"><div><h2 className="text-lg font-semibold text-text-primary">Restaurant team</h2><p className="text-sm text-text-secondary">Accounts assigned to this restaurant</p></div><Button variant="secondary" size="sm" onClick={loadStaff} disabled={loading}>Refresh</Button></div>
-      {loading ? <div className="flex min-h-32 items-center justify-center"><Loader label="Loading staff..." /></div> : staff.length === 0 ? <p className="p-8 text-center text-sm text-text-secondary">No staff accounts yet.</p> : <div className="overflow-x-auto"><table className="w-full min-w-[520px] text-left text-sm"><thead className="bg-surface-muted text-xs uppercase text-text-secondary"><tr><th className="px-5 py-3">Name</th><th className="px-5 py-3">Email</th><th className="px-5 py-3">Role</th><th className="px-5 py-3">Status</th></tr></thead><tbody>{staff.map((member) => <tr key={member.email} className="border-t border-border"><td className="px-5 py-3 font-medium text-text-primary">{member.name}</td><td className="px-5 py-3">{member.email}</td><td className="px-5 py-3">{ROLE_LABELS[member.role] || member.role}</td><td className="px-5 py-3">{member.is_active === false ? "Inactive" : "Active"}</td></tr>)}</tbody></table></div>}
-    </section>
-  </div>;
+    </Dialog>
+  </PageContainer>;
 };
 
 export default Staff;

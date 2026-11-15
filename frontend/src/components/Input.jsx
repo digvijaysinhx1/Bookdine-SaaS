@@ -4,8 +4,10 @@ const Input = ({
   type = "text",
   error,
   hint,
+  required = false,
   endAdornment,
   className = "",
+  inputClassName = "",
   ...props
 }) => {
   const inputId = id || props.name;
@@ -14,7 +16,8 @@ const Input = ({
     <div className={`space-y-1.5 ${className}`}>
       {label ? (
         <label htmlFor={inputId} className="block text-sm font-medium text-text-primary">
-          {label}
+          {label}{required ? <span className="ml-1 text-danger" aria-hidden="true">*</span> : null}
+          {required ? <span className="sr-only"> (required)</span> : null}
         </label>
       ) : null}
 
@@ -23,12 +26,11 @@ const Input = ({
           id={inputId}
           type={type}
           aria-invalid={Boolean(error)}
-          aria-describedby={
-            error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined
-          }
-          className={`w-full rounded-lg border bg-surface px-3 py-2.5 text-sm text-text-primary placeholder:text-text-secondary/70 transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
+          aria-required={required || undefined}
+          aria-describedby={[hint && `${inputId}-hint`, error && `${inputId}-error`].filter(Boolean).join(" ") || undefined}
+          className={`w-full rounded-control border bg-surface px-3 py-2.5 text-sm text-text-primary placeholder:text-text-secondary/70 transition-colors focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus/20 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-text-secondary ${
             error ? "border-danger" : "border-border"
-          } ${endAdornment ? "pr-11" : ""}`}
+          } ${endAdornment ? "pr-11" : ""} ${inputClassName}`}
           {...props}
         />
 

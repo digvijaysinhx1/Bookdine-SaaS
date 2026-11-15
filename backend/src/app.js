@@ -7,6 +7,11 @@ import tableRoutes from "./routes/tables.routes.js";
 import widgetRoutes from "./routes/widget.routes.js";
 import dashboardRoutes from "./routes/dashboard.routes.js";
 import staffRoutes from "./routes/staff.routes.js";
+import analyticsRoutes from "./routes/analytics.routes.js";
+import platformAdminRoutes from "./routes/platformAdmin.routes.js";
+import notificationRoutes from "./routes/notification.routes.js";
+import auditLogRoutes from "./routes/auditLog.routes.js";
+import subscriptionRoutes from "./routes/subscription.routes.js";
 import authMiddleware from "./middlewares/auth.middleware.js";
 import roleMiddleware from "./middlewares/role.middleware.js";
 import tenantMiddleware from "./middlewares/tenant.middleware.js";
@@ -35,7 +40,16 @@ app.use((req, res, next) => {
 app.use(express.json());
 
 app.use("/api/auth", authRoutes);
+app.use("/api/platform-admin", platformAdminRoutes);
 app.use("/api/public", widgetRoutes);
+
+app.use(
+  "/api/subscription",
+  authMiddleware,
+  roleMiddleware(RESTAURANT_ROLES),
+  tenantMiddleware,
+  subscriptionRoutes
+);
 
 app.use(
   "/api",
@@ -51,6 +65,14 @@ app.use(
   roleMiddleware(RESTAURANT_ROLES),
   tenantMiddleware,
   dashboardRoutes
+);
+
+app.use(
+  "/api/analytics",
+  authMiddleware,
+  roleMiddleware(RESTAURANT_ROLES),
+  tenantMiddleware,
+  analyticsRoutes
 );
 
 app.use(
@@ -75,6 +97,22 @@ app.use(
   roleMiddleware([ROLES.RESTAURANT_ADMIN]),
   tenantMiddleware,
   staffRoutes
+);
+
+app.use(
+  "/api/notifications",
+  authMiddleware,
+  roleMiddleware(RESTAURANT_ROLES),
+  tenantMiddleware,
+  notificationRoutes
+);
+
+app.use(
+  "/api/audit-logs",
+  authMiddleware,
+  roleMiddleware([ROLES.RESTAURANT_ADMIN]),
+  tenantMiddleware,
+  auditLogRoutes
 );
 
 app.use(

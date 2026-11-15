@@ -1,0 +1,107 @@
+{
+  "info": {
+    "name": "Bookdine Phase 12 Platform Admin",
+    "description": "Platform administrator APIs. Provision users out of band; public signup does not grant platform access.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000/api" },
+    { "key": "adminToken", "value": "" },
+    { "key": "restaurantSlug", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Admin login",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"admin@example.com\",\n  \"password\": \"change-this-password\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/platform-admin/login",
+        "description": "Success returns access_token. Non-admin users receive 403 PLATFORM_ADMIN_REQUIRED; invalid credentials receive 401."
+      },
+      "response": []
+    },
+    {
+      "name": "Overview",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+        ],
+        "url": "{{baseUrl}}/platform-admin/overview",
+        "description": "Platform totals, recent restaurant registrations and logged platform activity."
+      },
+      "response": []
+    },
+    {
+      "name": "List restaurants",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+        ],
+        "url": "{{baseUrl}}/platform-admin/restaurants?search=&status=active&page=1",
+        "description": "Filters: search, status=active|inactive, page."
+      },
+      "response": []
+    },
+    {
+      "name": "Restaurant details",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+        ],
+        "url": "{{baseUrl}}/platform-admin/restaurants/{{restaurantSlug}}",
+        "description": "Returns restaurant info, owner/staff, reservation stats and recent activity."
+      },
+      "response": []
+    },
+    {
+      "name": "Set restaurant status",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"active\": false\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": "{{baseUrl}}/platform-admin/restaurants/{{restaurantSlug}}/status",
+        "description": "Set active to true or false. Invalid body returns 400 INVALID_STATUS."
+      },
+      "response": []
+    },
+    {
+      "name": "List users",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+        ],
+        "url": "{{baseUrl}}/platform-admin/users?search=&role=STAFF&status=active&page=1",
+        "description": "Filters: search, role, status=active|inactive, page. Does not return credentials or internal IDs."
+      },
+      "response": []
+    },
+    {
+      "name": "Monitor reservations",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{adminToken}}" }
+        ],
+        "url": "{{baseUrl}}/platform-admin/reservations?date=2026-11-02&restaurant=&status=CONFIRMED&page=1",
+        "description": "Read-only filters: date, restaurant, status, page."
+      },
+      "response": []
+    }
+  ]
+}

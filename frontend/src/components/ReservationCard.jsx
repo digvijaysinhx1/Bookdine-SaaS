@@ -1,182 +1,35 @@
-import { useState } from "react";
-import Button from "./Button.jsx";
-import ReservationStatusBadge from "./ReservationStatusBadge.jsx";
+import ReservationActions from "./ReservationActions.jsx";
+import StatusBadge from "./StatusBadge.jsx";
 
-const ReservationCard = ({ reservation, onStatusChange, onCancel }) => {
-  const [isUpdating, setIsUpdating] = useState(false);
-  const status = String(reservation.status || "").toLowerCase();
-
-  const formatTime = (timeString) => {
-    try {
-      const time = String(timeString || "").includes("T")
-        ? String(timeString).slice(11, 16)
-        : String(timeString || "").slice(0, 5);
-      const [hours, minutes] = time.split(':');
-      const hour = parseInt(hours, 10);
-      const ampm = hour >= 12 ? 'PM' : 'AM';
-      const displayHour = hour % 12 || 12;
-      return `${displayHour}:${minutes} ${ampm}`;
-    } catch {
-      return timeString;
-    }
-  };
-
-  const formatDate = (dateString) => {
-    try {
-      const date = new Date(dateString);
-      return date.toLocaleDateString('en-US', {
-        weekday: 'short',
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      });
-    } catch {
-      return dateString;
-    }
-  };
-
-  const canChangeStatus = (currentStatus, newStatus) => {
-    const validTransitions = {
-      confirmed: ['seated', 'no_show', 'cancelled'],
-      seated: ['completed'],
-    };
-    return validTransitions[String(currentStatus || "").toLowerCase()]?.includes(newStatus) || false;
-  };
-
-  const handleStatusChange = async (newStatus) => {
-    if (!canChangeStatus(reservation.status, newStatus)) return;
-    
-    setIsUpdating(true);
-    try {
-      await onStatusChange(reservation.id, newStatus);
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
-  const handleCancel = async () => {
-    if (status !== 'confirmed') return;
-    
-    setIsUpdating(true);
-    try {
-      await onCancel(reservation.id);
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
-  return (
-    <div className="rounded-lg border border-border bg-surface p-4 shadow-sm transition-shadow hover:shadow-md">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex-1 space-y-2">
-          <div className="flex items-center gap-2">
-            <h3 className="text-base font-semibold text-text-primary">
-              {reservation.guest_name}
-            </h3>
-            <ReservationStatusBadge status={reservation.status} />
-          </div>
-
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-            <div>
-              <span className="text-text-secondary">Phone:</span>
-              <span className="ml-1 text-text-primary">{reservation.phone_number}</span>
-            </div>
-            <div>
-              <span className="text-text-secondary">Guests:</span>
-              <span className="ml-1 text-text-primary">{reservation.guests}</span>
-            </div>
-            <div>
-              <span className="text-text-secondary">Table:</span>
-              <span className="ml-1 text-text-primary">{reservation.table_number || "Unassigned"}</span>
-            </div>
-            <div>
-              <span className="text-text-secondary">Date:</span>
-              <span className="ml-1 text-text-primary">{formatDate(reservation.date)}</span>
-            </div>
-            <div>
-              <span className="text-text-secondary">Time:</span>
-              <span className="ml-1 text-text-primary">{formatTime(reservation.slot)}</span>
-            </div>
-            <div>
-              <span className="text-text-secondary">Source:</span>
-              <span className="ml-1 text-text-primary">{{ online: "Online", walk_in: "Walk in" }[reservation.source] || reservation.source}</span>
-            </div>
-          </div>
-
-          {reservation.special_notes ? (
-            <div className="text-sm">
-              <span className="text-text-secondary">Notes:</span>
-              <p className="mt-1 text-text-primary">{reservation.special_notes}</p>
-            </div>
-          ) : null}
-        </div>
-
-        <div className="flex flex-col gap-2 sm:min-w-35">
-          {status === 'confirmed' && (
-            <>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => handleStatusChange('seated')}
-                disabled={isUpdating}
-                className="w-full"
-              >
-                Mark Seated
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => handleStatusChange('no_show')}
-                disabled={isUpdating}
-                className="w-full"
-              >
-                No Show
-              </Button>
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={handleCancel}
-                disabled={isUpdating}
-                className="w-full"
-              >
-                Cancel
-              </Button>
-            </>
-          )}
-
-          {status === 'seated' && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => handleStatusChange('completed')}
-              disabled={isUpdating}
-              className="w-full"
-            >
-              Mark Completed
-            </Button>
-          )}
-
-          {status === 'completed' && (
-            <div className="text-sm text-text-secondary text-center py-2">
-              Reservation completed
-            </div>
-          )}
-
-          {status === 'cancelled' && (
-            <div className="text-sm text-text-secondary text-center py-2">
-              Reservation cancelled
-            </div>
-          )}
-
-          {status === 'no_show' && (
-            <div className="text-sm text-text-secondary text-center py-2">
-              No show recorded
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
+const formatTime = (timeString) => {
+  const time = String(timeString || "").includes("T") ? String(timeString).slice(11, 16) : String(timeString || "").slice(0, 5);
+  const [hours, minutes] = time.split(":");
+  const hour = Number.parseInt(hours, 10);
+  if (!Number.isFinite(hour) || !minutes) return timeString || "—";
+  return `${hour % 12 || 12}:${minutes} ${hour >= 12 ? "PM" : "AM"}`;
 };
+const formatDate = (dateString) => {
+  if (!dateString) return "—";
+  const date = new Date(`${String(dateString).slice(0, 10)}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? String(dateString) : date.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+};
+
+const ReservationCard = ({ reservation, onStatusChange, onCancel, onEdit }) => <article className="rounded-card border border-border bg-surface p-4 shadow-card sm:p-5">
+  <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div className="min-w-0 flex-1 space-y-3">
+      <div className="flex flex-wrap items-center gap-2"><h2 className="truncate text-base font-semibold text-text-primary">{reservation.guest_name}</h2><StatusBadge status={reservation.status} /></div>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
+        <div><dt className="text-xs text-text-secondary">Phone</dt><dd className="break-all font-medium text-text-primary">{reservation.phone_number || "—"}</dd></div>
+        <div><dt className="text-xs text-text-secondary">Guests</dt><dd className="font-medium text-text-primary">{reservation.guests}</dd></div>
+        <div><dt className="text-xs text-text-secondary">Table</dt><dd className="font-medium text-text-primary">{reservation.table_number || "Unassigned"}</dd></div>
+        <div><dt className="text-xs text-text-secondary">Date</dt><dd className="font-medium text-text-primary">{formatDate(reservation.date || reservation.reservation_date)}</dd></div>
+        <div><dt className="text-xs text-text-secondary">Time</dt><dd className="font-medium text-text-primary">{formatTime(reservation.slot || reservation.time)}</dd></div>
+        <div><dt className="text-xs text-text-secondary">Source</dt><dd className="font-medium capitalize text-text-primary">{{ online: "Online", walk_in: "Walk in" }[String(reservation.source || "").toLowerCase()] || reservation.source || "—"}</dd></div>
+      </dl>
+      {reservation.special_notes ? <div className="rounded-control bg-surface-muted px-3 py-2 text-sm"><p className="text-xs font-medium text-text-secondary">Notes</p><p className="mt-1 whitespace-pre-wrap text-text-primary">{reservation.special_notes}</p></div> : null}
+    </div>
+    <ReservationActions reservation={reservation} onStatusChange={onStatusChange} onCancel={onCancel} onEdit={onEdit} />
+  </div>
+</article>;
 
 export default ReservationCard;

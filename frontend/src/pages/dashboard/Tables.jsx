@@ -1,348 +1,118 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useAuth } from "../../hooks/useAuth.js";
 import { getTables, createTable, updateTable, deleteTable } from "../../services/tableService.js";
 import Loader from "../../components/Loader.jsx";
-import ErrorMessage from "../../components/ErrorMessage.jsx";
+import Alert from "../../components/Alert.jsx";
+import ErrorState from "../../components/ErrorState.jsx";
+import EmptyState from "../../components/EmptyState.jsx";
 import Button from "../../components/Button.jsx";
 import Input from "../../components/Input.jsx";
+import Select from "../../components/Select.jsx";
+import Card from "../../components/Card.jsx";
+import PageContainer from "../../components/PageContainer.jsx";
+import PageHeader from "../../components/PageHeader.jsx";
+import Dialog from "../../components/Dialog.jsx";
+import ConfirmationDialog from "../../components/ConfirmationDialog.jsx";
+import StatusBadge from "../../components/StatusBadge.jsx";
 
+const blankTable = () => ({ table_number: "", capacity: "", location: "Indoor", status: "Active" });
 const Tables = () => {
   const { accessToken } = useAuth();
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState(null);
-  const [successMessage, setSuccessMessage] = useState(null);
+  const [error, setError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
   const [tables, setTables] = useState([]);
   const [showModal, setShowModal] = useState(false);
   const [editingTable, setEditingTable] = useState(null);
   const [deleteConfirm, setDeleteConfirm] = useState(null);
-  const [formData, setFormData] = useState({
-    table_number: "",
-    capacity: "",
-    location: "Indoor",
-    status: "Active",
-  });
+  const [formData, setFormData] = useState(blankTable);
   const [validationErrors, setValidationErrors] = useState({});
 
-  useEffect(() => {
-    fetchTables();
+  const fetchTables = useCallback(async ({ showLoading = true } = {}) => {
+    if (showLoading) setIsLoading(true);
+    setError("");
+    try { setTables(await getTables(accessToken)); }
+    catch (err) { setError(err.message || "Failed to load tables"); }
+    finally { if (showLoading) setIsLoading(false); }
   }, [accessToken]);
-
-  const fetchTables = async () => {
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      const data = await getTables(accessToken);
-      setTables(data);
-    } catch (err) {
-      setError(err.message || "Failed to load tables");
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  useEffect(() => { fetchTables(); }, [fetchTables]);
 
   const validateForm = () => {
     const errors = {};
-
-    if (!formData.table_number.trim()) {
-      errors.table_number = "Table number is required";
-    }
-
-    if (!formData.capacity || formData.capacity <= 0) {
-      errors.capacity = "Capacity must be greater than 0";
-    }
-
-    if (!formData.location) {
-      errors.location = "Location is required";
-    }
-
-    if (!formData.status) {
-      errors.status = "Status is required";
-    }
-
+    if (!formData.table_number.trim()) errors.table_number = "Table number is required";
+    if (!formData.capacity || formData.capacity <= 0) errors.capacity = "Capacity must be greater than 0";
+    if (!formData.location) errors.location = "Location is required";
+    if (!formData.status) errors.status = "Status is required";
     setValidationErrors(errors);
     return Object.keys(errors).length === 0;
   };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError(null);
-    setSuccessMessage(null);
-
-    if (!validateForm()) {
-      return;
-    }
-
+  const resetForm = () => { setFormData(blankTable()); setEditingTable(null); setValidationErrors({}); };
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setError(""); setSuccessMessage("");
+    if (!validateForm()) return;
     setIsSubmitting(true);
-
+    const isEditing = Boolean(editingTable);
     try {
-      const submissionData = {
-        ...formData,
-        capacity: parseInt(formData.capacity, 10),
-      };
-
-      if (editingTable) {
-        await updateTable(accessToken, editingTable.id, submissionData);
-        setSuccessMessage("Table updated successfully");
-      } else {
-        await createTable(accessToken, submissionData);
-        setSuccessMessage("Table created successfully");
-      }
-      setShowModal(false);
-      setEditingTable(null);
-      setFormData({
-        table_number: "",
-        capacity: "",
-        location: "Indoor",
-        status: "Active",
-      });
-      await fetchTables();
-      setTimeout(() => setSuccessMessage(null), 3000);
-    } catch (err) {
-      setError(err.message || editingTable ? "Failed to update table" : "Failed to create table");
-    } finally {
-      setIsSubmitting(false);
-    }
+      const payload = { ...formData, capacity: Number.parseInt(formData.capacity, 10) };
+      if (isEditing) await updateTable(accessToken, editingTable.id, payload);
+      else await createTable(accessToken, payload);
+      setSuccessMessage(isEditing ? "Table updated successfully." : "Table created successfully.");
+      setShowModal(false); resetForm();
+      await fetchTables({ showLoading: false });
+    } catch (err) { setError(err.message || (isEditing ? "Failed to update table" : "Failed to create table")); }
+    finally { setIsSubmitting(false); }
   };
-
   const handleEdit = (table) => {
     setEditingTable(table);
-    setFormData({
-      table_number: table.table_number,
-      capacity: table.capacity,
-      location: table.location,
-      status: table.status,
-    });
-    setShowModal(true);
-    setValidationErrors({});
+    setFormData({ table_number: table.table_number, capacity: table.capacity, location: table.location, status: table.status });
+    setValidationErrors({}); setError(""); setShowModal(true);
   };
-
-  const handleDeleteConfirm = async () => {
+  const handleAdd = () => { resetForm(); setError(""); setShowModal(true); };
+  const handleDelete = async () => {
     if (!deleteConfirm) return;
-
-    setIsSubmitting(true);
-    setError(null);
-
+    setIsSubmitting(true); setError("");
     try {
       await deleteTable(accessToken, deleteConfirm.id);
-      setSuccessMessage("Table deleted successfully");
-      setDeleteConfirm(null);
-      await fetchTables();
-      setTimeout(() => setSuccessMessage(null), 3000);
-    } catch (err) {
-      setError(err.message || "Failed to delete table");
-    } finally {
-      setIsSubmitting(false);
-    }
+      setSuccessMessage("Table deleted successfully."); setDeleteConfirm(null);
+      await fetchTables({ showLoading: false });
+    } catch (err) { setError(err.message || "Failed to delete table"); }
+    finally { setIsSubmitting(false); }
   };
+  const handleChange = (field, value) => { setFormData((prev) => ({ ...prev, [field]: value })); setValidationErrors((prev) => ({ ...prev, [field]: null })); };
 
-  const handleAddTable = () => {
-    setEditingTable(null);
-    setFormData({
-      table_number: "",
-      capacity: "",
-      location: "Indoor",
-      status: "Active",
-    });
-    setShowModal(true);
-    setValidationErrors({});
-  };
+  return <PageContainer flush className="max-w-none">
+    <div className="mx-auto max-w-7xl space-y-6">
+      <PageHeader title="Tables" description="Manage tables and seating capacity." action={<Button onClick={handleAdd}>Add table</Button>} />
+      {error && !showModal && !deleteConfirm ? <Alert variant="error" title="Table update failed">{error}</Alert> : null}
+      {successMessage ? <Alert variant="success">{successMessage}</Alert> : null}
 
-  const handleChange = (field, value) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
-    setValidationErrors((prev) => ({ ...prev, [field]: null }));
-  };
-
-  if (isLoading) {
-    return (
-      <div className="flex min-h-100 items-center justify-center">
-        <Loader label="Loading tables..." />
-      </div>
-    );
-  }
-
-  return (
-    <div className="mx-auto max-w-6xl">
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-text-primary">Tables</h1>
-          <p className="mt-1 text-sm text-text-secondary">Manage your restaurant tables</p>
-        </div>
-        <Button onClick={handleAddTable}>+ Add Table</Button>
-      </div>
-
-      {error && <ErrorMessage message={error} className="mb-6" />}
-
-      {successMessage && (
-        <div className="mb-6 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
-          {successMessage}
-        </div>
-      )}
-
-      {tables.length === 0 ? (
-        <div className="rounded-lg border border-border bg-surface p-12 text-center">
-          <p className="text-text-secondary">No tables found. Add your first table to get started.</p>
-        </div>
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {tables.map((table) => (
-            <div
-              key={table.id}
-              className="rounded-lg border border-border bg-surface p-5 transition-shadow hover:shadow-md"
-            >
-              <div className="mb-4">
-                <h3 className="text-xl font-semibold text-text-primary">{table.table_number}</h3>
-                <p className="text-sm text-text-secondary">{table.capacity} Seats</p>
-              </div>
-              <div className="mb-4 space-y-2">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-text-secondary">Location:</span>
-                  <span className="font-medium text-text-primary">{table.location}</span>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-text-secondary">Status:</span>
-                  <span
-                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                      table.status === "Active"
-                        ? "bg-green-100 text-green-700"
-                        : "bg-gray-100 text-gray-700"
-                    }`}
-                  >
-                    {table.status}
-                  </span>
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="flex-1"
-                  onClick={() => handleEdit(table)}
-                >
-                  Edit
-                </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  className="flex-1"
-                  onClick={() => setDeleteConfirm(table)}
-                >
-                  Delete
-                </Button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {showModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-md rounded-lg border border-border bg-surface p-6">
-            <h2 className="mb-4 text-xl font-semibold text-text-primary">
-              {editingTable ? "Edit Table" : "Add New Table"}
-            </h2>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <Input
-                label="Table Number"
-                value={formData.table_number}
-                onChange={(e) => handleChange("table_number", e.target.value)}
-                error={validationErrors.table_number}
-                placeholder="e.g., T1"
-              />
-              <Input
-                label="Capacity"
-                type="number"
-                min="1"
-                value={formData.capacity}
-                onChange={(e) => handleChange("capacity", e.target.value)}
-                error={validationErrors.capacity}
-                placeholder="e.g., 4"
-              />
-              <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-text-primary">Location</label>
-                <select
-                  value={formData.location}
-                  onChange={(e) => handleChange("location", e.target.value)}
-                  className={`w-full rounded-lg border bg-surface px-3 py-2.5 text-sm text-text-primary transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
-                    validationErrors.location ? "border-danger" : "border-border"
-                  }`}
-                >
-                  <option value="Indoor">Indoor</option>
-                  <option value="Outdoor">Outdoor</option>
-                  <option value="Private Room">Private Room</option>
-                  <option value="Patio">Patio</option>
-                </select>
-                {validationErrors.location && (
-                  <p className="text-xs text-danger">{validationErrors.location}</p>
-                )}
-              </div>
-              <div className="space-y-1.5">
-                <label className="block text-sm font-medium text-text-primary">Status</label>
-                <select
-                  value={formData.status}
-                  onChange={(e) => handleChange("status", e.target.value)}
-                  className={`w-full rounded-lg border bg-surface px-3 py-2.5 text-sm text-text-primary transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 ${
-                    validationErrors.status ? "border-danger" : "border-border"
-                  }`}
-                >
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
-                {validationErrors.status && (
-                  <p className="text-xs text-danger">{validationErrors.status}</p>
-                )}
-              </div>
-              <div className="flex gap-3 pt-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="flex-1"
-                  onClick={() => setShowModal(false)}
-                  disabled={isSubmitting}
-                >
-                  Cancel
-                </Button>
-                <Button type="submit" className="flex-1" isLoading={isSubmitting} disabled={isSubmitting}>
-                  {editingTable ? "Update" : "Create"}
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-sm rounded-lg border border-border bg-surface p-6">
-            <h2 className="mb-2 text-xl font-semibold text-text-primary">Delete Table</h2>
-            <p className="mb-6 text-sm text-text-secondary">
-              Are you sure you want to delete {deleteConfirm.table_number}?
-            </p>
-            <div className="flex gap-3">
-              <Button
-                variant="secondary"
-                className="flex-1"
-                onClick={() => setDeleteConfirm(null)}
-                disabled={isSubmitting}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="danger"
-                className="flex-1"
-                onClick={handleDeleteConfirm}
-                isLoading={isSubmitting}
-                disabled={isSubmitting}
-              >
-                Delete
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      {isLoading ? <Loader variant="section" label="Loading tables…" /> : error && tables.length === 0 ? <ErrorState title="Tables could not be loaded" description={error} onRetry={() => fetchTables()} /> : tables.length === 0 ?
+        <EmptyState title="No tables yet" description="Add your restaurant's first table to start managing seating capacity." action={<Button onClick={handleAdd}>Add table</Button>} /> :
+        <section aria-label="Restaurant tables" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {tables.map((table) => <Card key={table.id} className="min-w-0 transition-shadow hover:shadow-elevated" contentClassName="p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3"><div className="min-w-0"><h2 className="truncate text-xl font-semibold">Table {table.table_number}</h2><p className="mt-1 text-sm text-text-secondary">{table.capacity} seats</p></div><StatusBadge status={table.status} /></div>
+            <dl className="mt-5 grid grid-cols-2 gap-3 rounded-control bg-surface-muted p-3 text-sm"><div><dt className="text-xs text-text-secondary">Capacity</dt><dd className="mt-1 font-semibold tabular-nums text-text-primary">{table.capacity} seats</dd></div><div className="min-w-0"><dt className="text-xs text-text-secondary">Location</dt><dd className="mt-1 truncate font-medium text-text-primary">{table.location || "—"}</dd></div></dl>
+            <div className="mt-4 grid grid-cols-2 gap-2"><Button variant="secondary" onClick={() => handleEdit(table)}>Edit</Button><Button variant="danger" onClick={() => setDeleteConfirm(table)}>Delete</Button></div>
+          </Card>)}
+        </section>}
     </div>
-  );
+
+    <Dialog open={showModal} onClose={() => !isSubmitting && setShowModal(false)} title={editingTable ? "Edit table" : "Add table"} description="Set the table label, capacity, location and availability." size="sm" closeOnBackdrop={!isSubmitting} closeOnEscape={!isSubmitting}>
+      {error ? <Alert variant="error" className="mb-4">{error}</Alert> : null}
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <Input id="table-number" label="Table number" value={formData.table_number} onChange={(event) => handleChange("table_number", event.target.value)} error={validationErrors.table_number} placeholder="e.g., T1" required />
+        <Input id="table-capacity" label="Capacity" type="number" min="1" value={formData.capacity} onChange={(event) => handleChange("capacity", event.target.value)} error={validationErrors.capacity} placeholder="e.g., 4" required />
+        <Select id="table-location" label="Location" value={formData.location} onChange={(event) => handleChange("location", event.target.value)} error={validationErrors.location} required><option value="Indoor">Indoor</option><option value="Outdoor">Outdoor</option><option value="Private Room">Private Room</option><option value="Patio">Patio</option></Select>
+        <Select id="table-status" label="Status" value={formData.status} onChange={(event) => handleChange("status", event.target.value)} error={validationErrors.status} required><option value="Active">Active</option><option value="Inactive">Inactive</option></Select>
+        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end"><Button type="button" variant="secondary" onClick={() => setShowModal(false)} disabled={isSubmitting}>Cancel</Button><Button type="submit" isLoading={isSubmitting}>{editingTable ? "Save changes" : "Create table"}</Button></div>
+      </form>
+    </Dialog>
+    <ConfirmationDialog open={Boolean(deleteConfirm)} onClose={() => !isSubmitting && setDeleteConfirm(null)} onConfirm={handleDelete} loading={isSubmitting} title="Delete table?" description={deleteConfirm ? `Delete table ${deleteConfirm.table_number}? This cannot be undone.` : "Delete this table?"} confirmLabel="Delete table" variant="danger">
+      {error ? <Alert variant="error">{error}</Alert> : null}
+    </ConfirmationDialog>
+  </PageContainer>;
 };
 
 export default Tables;

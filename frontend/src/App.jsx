@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { ROUTES } from "./constants/routes.js";
 import { AuthProvider } from "./contexts/AuthContext.jsx";
@@ -14,6 +15,13 @@ import ProtectedRoute from "./routes/ProtectedRoute.jsx";
 import PublicRoute from "./routes/PublicRoute.jsx";
 import BookingWidget from "./pages/public/BookingWidget.jsx";
 import Staff from "./pages/dashboard/Staff.jsx";
+import PlatformAdmin from "./pages/platform-admin/PlatformAdmin.jsx";
+import ReservationManagement from "./pages/public/ReservationManagement.jsx";
+import AuditLogs from "./pages/dashboard/AuditLogs.jsx";
+import Subscription from "./pages/dashboard/Subscription.jsx";
+import Pricing from "./pages/public/Pricing.jsx";
+
+const Analytics = lazy(() => import("./pages/dashboard/Analytics.jsx"));
 
 const App = () => {
   return (
@@ -39,6 +47,9 @@ const AppRoutes = () => {
   return (
     <Routes>
       <Route path="/book/:slug" element={<BookingWidget />} />
+      <Route path="/pricing" element={<Pricing />} />
+      <Route path="/manage/:slug" element={<ReservationManagement />} />
+      <Route path="/platform-admin/*" element={<PlatformAdmin />} />
       <Route path={ROUTES.root} element={<Navigate to={defaultRoute} replace />} />
 
       <Route element={<PublicRoute />}>
@@ -52,9 +63,12 @@ const AppRoutes = () => {
           <Route path={ROUTES.dashboard} element={<Dashboard />} />
           <Route path={ROUTES.tables} element={<Tables />} />
           <Route path={ROUTES.reservations} element={<Reservations />} />
+          <Route path={ROUTES.analytics} element={<Suspense fallback={<Loader label="Loading analytics…" />}><Analytics /></Suspense>} />
+          <Route path={ROUTES.subscription} element={<Subscription />} />
           <Route element={<ProtectedRoute allowedRoles={["RESTAURANT_ADMIN"]} />}>
             <Route path={ROUTES.settings} element={<Settings />} />
             <Route path={ROUTES.staff} element={<Staff />} />
+            <Route path={ROUTES.auditLogs} element={<AuditLogs />} />
           </Route>
         </Route>
       </Route>

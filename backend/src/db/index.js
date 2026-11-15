@@ -1,4 +1,4 @@
-import "dotenv/config";
+import "../config/environment.js";
 import { createClient } from "@supabase/supabase-js";
 
 const getEnv = (name, { required = true } = {}) => {

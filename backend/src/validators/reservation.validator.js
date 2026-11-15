@@ -78,8 +78,8 @@ const parseSlot = (value) => {
 const parseGuests = (value) => {
   const guests = Number(value);
 
-  if (!Number.isInteger(guests)) {
-    throw badRequest("guests must be an integer", "INVALID_GUEST_COUNT");
+  if (!Number.isSafeInteger(guests) || guests < 1) {
+    throw badRequest("guests must be a positive integer", "INVALID_GUEST_COUNT");
   }
 
   return guests;
@@ -96,13 +96,10 @@ const parseEmail = (value) => {
 };
 
 const parseId = (value) => {
-  const id = Number(value);
-
-  if (!Number.isInteger(id) || id <= 0) {
-    throw badRequest("id must be a positive integer", "INVALID_ID");
-  }
-
-  return id;
+  const id = String(value);
+  if (/^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id))) return Number(id);
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) return id;
+  throw badRequest("id must be a valid reservation identifier", "INVALID_ID");
 };
 
 export const validateReservationCreate = (req, res, next) => {
@@ -164,4 +161,14 @@ export const validateReservationStatus = (req, res, next) => {
   } catch (err) {
     next(err);
   }
+};
+
+export const validateReservationUpdate = (req, res, next) => {
+  const tableId = req.body?.table_id == null || req.body.table_id === "" ? null : parseId(req.body.table_id);
+  const validate = validateReservationCreate;
+  validate(req, res, (error) => {
+    if (error) return next(error);
+    req.body = { ...req.body, table_id: tableId };
+    next();
+  });
 };

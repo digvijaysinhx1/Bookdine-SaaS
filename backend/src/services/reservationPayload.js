@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 export const buildReservationInsertPayload = ({
   tableId,
   userId,
@@ -6,6 +8,7 @@ export const buildReservationInsertPayload = ({
   endTime,
 }) => ({
   table_id: tableId,
+  customer_reference: randomUUID(),
   customer_name: reservation.guest_name,
   customer_phone: reservation.phone_number,
   customer_email: reservation.email,

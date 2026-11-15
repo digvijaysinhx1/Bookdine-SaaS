@@ -13,8 +13,8 @@ const buildUrlWithParams = (endpoint, params) => {
   return query ? `${endpoint}?${query}` : endpoint;
 };
 
-export const getReservations = async (token, { status, date, source, search, page, page_size } = {}) => {
-  const url = buildUrlWithParams("/reservations", { status, date, source, search, page, page_size });
+export const getReservations = async (token, { status, date, source, search, page, page_size, sort, guests, table } = {}) => {
+  const url = buildUrlWithParams("/reservations", { status, date, source, search, page, page_size, sort, guests, table });
   const response = await apiClient(url, {
     method: "GET",
     token,
@@ -49,6 +49,11 @@ export const updateReservationStatus = async (token, id, status) => {
     body: { status },
   });
 
+  return response.data;
+};
+
+export const editReservation = async (token, id, reservation) => {
+  const response = await apiClient(`/reservations/${id}`, { method: "PUT", token, body: reservation });
   return response.data;
 };
 

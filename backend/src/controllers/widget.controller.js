@@ -68,13 +68,27 @@ export const book = async (req, res, next) => {
       otp,
       requestId,
     });
-    res
-      .status(201)
-      .json({
-        success: true,
-        data: { ...result, booking_reference: String(result.id) },
-      });
+    const { id, ...customerResult } = result;
+    res.status(201).json({ success: true, data: customerResult });
   } catch (error) {
     next(error);
   }
+};
+
+export const sendManagementOtp = async (req, res, next) => {
+  try {
+    const result = await widgetService.sendManagementOtp({ slug: req.params.slug, ...req.body, ipAddress: req.ip });
+    const data = { request_id: result.request_id, message: "If the reservation details match, a verification code has been sent." };
+    if (result.development_otp && process.env.OTP_DEV_MODE === "true" && process.env.NODE_ENV === "development") data.development_otp = result.development_otp;
+    res.status(202).json({ success: true, data });
+  } catch (error) { next(error); }
+};
+
+export const manageReservation = async (req, res, next) => {
+  try {
+    const { reference, email, phoneNumber, request_id: requestId, action, otp, ...reservation } = req.body;
+    const result = await widgetService.manageCustomerReservation({ slug: req.params.slug, reference, email, phoneNumber, requestId, action, otp, reservation });
+    const { id, ...customerReservation } = result;
+    res.json({ success: true, data: customerReservation });
+  } catch (error) { next(error); }
 };

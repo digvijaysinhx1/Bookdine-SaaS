@@ -147,6 +147,7 @@ const Login = () => {
           Sign in
         </Button>
       </form>
+      <p className="mt-5 text-center text-sm text-text-secondary">Compare plans <a className="font-medium text-brand-700 hover:underline" href="/pricing">View pricing</a></p>
     </div>
   );
 };

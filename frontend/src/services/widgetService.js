@@ -9,3 +9,5 @@ export const requestWidgetOtp = async (slug, { email, phone_number }) =>
   (await apiClient(`/public/restaurants/${encodeURIComponent(slug)}/otp`, { method: "POST", body: { email, phone_number } })).data;
 export const createWidgetBooking = async (slug, data) =>
   (await apiClient(`/public/restaurants/${encodeURIComponent(slug)}/bookings`, { method: "POST", body: data })).data;
+export const requestManagementOtp = async (slug, data) => (await apiClient(`/public/restaurants/${encodeURIComponent(slug)}/manage/otp`, { method: "POST", body: data })).data;
+export const manageReservation = async (slug, data) => (await apiClient(`/public/restaurants/${encodeURIComponent(slug)}/manage`, { method: "POST", body: data })).data;

@@ -1,0 +1,55 @@
+{
+  "info": {
+    "name": "Bookdine Phase 11 — Analytics & Reporting",
+    "description": "Authenticated restaurant analytics. Set baseUrl and ownerToken or staffToken. Tenant scope is derived from the authenticated account.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3000/api" },
+    { "key": "ownerToken", "value": "" },
+    { "key": "staffToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Get analytics overview (owner)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{ownerToken}}" }],
+        "url": {
+          "raw": "{{baseUrl}}/analytics/overview?range=last30",
+          "host": ["{{baseUrl}}"],
+          "path": ["analytics", "overview"],
+          "query": [{ "key": "range", "value": "last30", "description": "today, last7, last30, thisMonth, previousMonth, or custom" }]
+        },
+        "description": "GET /api/analytics/overview. Required header: Authorization: Bearer <access token>. Optional query: range=today|last7|last30|thisMonth|previousMonth|custom. Custom requires start_date and end_date as YYYY-MM-DD and allows at most 366 days. Success returns overview, daily/weekly/monthly trends, statuses, original source values, peak hours, weekdays, party sizes, repeat-customer count and resolved date range. 400 examples: INVALID_ANALYTICS_RANGE, INVALID_ANALYTICS_DATE, INVALID_ANALYTICS_DATE_RANGE, ANALYTICS_RANGE_TOO_LARGE. 401 for missing/invalid auth; 403 for unauthorized role."
+      },
+      "response": [
+        {
+          "name": "Success",
+          "originalRequest": { "method": "GET", "url": "{{baseUrl}}/analytics/overview?range=last30" },
+          "status": "OK",
+          "code": 200,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"success\": true,\n  \"data\": {\n    \"overview\": { \"total\": 24, \"confirmed\": 8, \"pending\": 0, \"completed\": 10, \"cancelled\": 2, \"no_show\": 1, \"seated\": 3, \"total_guests\": 61, \"average_party_size\": 2.54, \"cancellation_rate\": 8.3, \"no_show_rate\": 4.2, \"rate_denominator\": 24, \"previous_total\": 20, \"growth_percent\": 20 },\n    \"trends\": [{ \"date\": \"2026-10-15\", \"total\": 2 }],\n    \"weekly_trends\": [{ \"week\": \"2026-10-12\", \"total\": 8 }],\n    \"monthly_trends\": [{ \"month\": \"2026-10-01\", \"total\": 24 }],\n    \"statuses\": [{ \"status\": \"confirmed\", \"total\": 8 }],\n    \"sources\": [{ \"source\": \"online\", \"total\": 10 }],\n    \"hours\": [{ \"hour\": 19, \"total\": 7 }],\n    \"weekdays\": [{ \"weekday\": 6, \"total\": 6 }],\n    \"party_sizes\": [{ \"party_size\": 2, \"total\": 12 }],\n    \"repeat_customer_count\": 3,\n    \"range\": { \"start_date\": \"2026-10-03\", \"end_date\": \"2026-11-01\", \"timezone\": \"Asia/Kolkata\" }\n  }\n}"
+        },
+        {
+          "name": "Invalid custom date",
+          "originalRequest": { "method": "GET", "url": "{{baseUrl}}/analytics/overview?range=custom&start_date=2026-02-31&end_date=2026-03-01" },
+          "status": "Bad Request",
+          "code": 400,
+          "header": [{ "key": "Content-Type", "value": "application/json" }],
+          "body": "{\n  \"success\": false,\n  \"error\": { \"code\": \"INVALID_ANALYTICS_DATE\", \"message\": \"custom ranges require valid start_date and end_date values\" }\n}"
+        }
+      ]
+    },
+    {
+      "name": "Get analytics overview (staff)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{staffToken}}" }],
+        "url": "{{baseUrl}}/analytics/overview?range=thisMonth",
+        "description": "Same analytics endpoint for authorized restaurant staff. Results remain scoped to the staff member's restaurant through the authenticated profile."
+      }
+    }
+  ]
+}

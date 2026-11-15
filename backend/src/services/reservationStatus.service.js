@@ -1,4 +1,6 @@
 import { supabaseAdmin } from "../db/index.js";
+import { toDatabaseReservationStatus } from "../utils/reservationStatus.js";
+import { emitDomainEvent } from "./domainEvents.service.js";
 
 const GRACE_PERIOD_MINUTES = 10;
 const ACTIVE_STATUSES = ["PENDING", "CONFIRMED", "SEATED", "pending", "confirmed", "seated"];
@@ -34,15 +36,17 @@ const getFinalStatus = (reservation, now) => {
   return null;
 };
 
-const updateReservationStatus = async ({ id, status }) => {
+const updateReservationStatus = async ({ reservation, tenantId, status }) => {
   const { error } = await supabaseAdmin
     .from("reservations")
-    .update({ status })
-    .eq("id", id);
+    .update({ status: toDatabaseReservationStatus(status) })
+    .eq("id", reservation.id);
 
   if (error) {
     throw new Error(error.message);
   }
+  await emitDomainEvent({ tenantId, actorType: "system", action: "reservation.status_changed", operation: "SYSTEM", resourceType: "reservation", resourceId: reservation.id, before: { status: String(reservation.status).toLowerCase() }, after: { status: String(status).toLowerCase() }, notification: { type: "reservation.status_changed", title: "Reservation status updated", message: `${reservation.customer_name ? `Reservation for ${reservation.customer_name}` : "A reservation"} was marked ${String(status).toLowerCase().replaceAll("_", " ")}.`, actionUrl: "/dashboard/reservations" } });
+  if (["completed", "no_show"].includes(String(status).toLowerCase()) && reservation.tenant_tables?.table_number) await emitDomainEvent({ tenantId, actorType: "system", action: "reservation.table_released", operation: "SYSTEM", resourceType: "table", resourceId: reservation.table_id, before: { status: "reserved" }, after: { status: "available" }, notification: { type: "table.available", title: "Table available again", message: `Table ${reservation.tenant_tables.table_number} is available after the reservation ended.`, actionUrl: "/dashboard/tables" } });
 };
 
 export const refreshExpiredReservations = async ({ tenant_id, date } = {}) => {
@@ -52,7 +56,7 @@ export const refreshExpiredReservations = async ({ tenant_id, date } = {}) => {
 
   let query = supabaseAdmin
     .from("reservations")
-    .select("id, reservation_date, start_time, end_time, status, tenant_tables!inner(tenant_id)")
+    .select("id, customer_name, table_id, reservation_date, start_time, end_time, status, tenant_tables!inner(tenant_id,table_number)")
     .eq("tenant_tables.tenant_id", tenant_id)
     .in("status", ACTIVE_STATUSES);
 
@@ -69,7 +73,8 @@ export const refreshExpiredReservations = async ({ tenant_id, date } = {}) => {
   const now = new Date();
   const updates = (data || [])
     .map((reservation) => ({
-      id: reservation.id,
+      reservation,
+      tenantId: reservation.tenant_tables.tenant_id,
       status: getFinalStatus(reservation, now),
     }))
     .filter((reservation) => reservation.status);

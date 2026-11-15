@@ -15,10 +15,10 @@ const RESERVATION_SOURCES = [
   "Custom Source",
 ];
 
-const ReservationForm = ({ onSubmit, onCancel, isLoading, token }) => {
+const ReservationForm = ({ onSubmit, onCancel, isLoading, token, initialValues, tables = [], reservationId }) => {
   const today = new Date().toISOString().split('T')[0];
   
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState(() => ({
     guest_name: "",
     phone_number: "",
     email: "",
@@ -27,7 +27,9 @@ const ReservationForm = ({ onSubmit, onCancel, isLoading, token }) => {
     slot: "",
     source: "Walk In",
     special_notes: "",
-  });
+    table_id: "",
+    ...initialValues,
+  }));
 
   const [errors, setErrors] = useState({});
   const [slots, setSlots] = useState([]);
@@ -39,7 +41,7 @@ const ReservationForm = ({ onSubmit, onCancel, isLoading, token }) => {
     if (formData.date && formData.guests && parseInt(formData.guests) > 0) {
       fetchSlots(formData.date, formData.guests);
     }
-  }, [formData.date, formData.guests, token]);
+  }, [formData.date, formData.guests, token, reservationId]);
 
   const validateForm = () => {
     const newErrors = {};
@@ -85,7 +87,11 @@ const ReservationForm = ({ onSubmit, onCancel, isLoading, token }) => {
 
   const handleDateOrGuestsChange = async (e) => {
     const { name, value } = e.target;
-    const updatedFormData = { ...formData, [name]: value, slot: "" };
+    const currentTable = tables.find((table) => String(table.id) === String(formData.table_id));
+    const nextGuests = name === "guests" ? Number(value) : Number(formData.guests);
+    const maxSuitableCapacity = nextGuests === 1 ? 4 : nextGuests * 2;
+    const tableStillFits = !currentTable || (Number(currentTable.capacity) >= nextGuests && Number(currentTable.capacity) < maxSuitableCapacity);
+    const updatedFormData = { ...formData, [name]: value, slot: "", ...(name === "guests" && !tableStillFits ? { table_id: "" } : {}) };
     setFormData(updatedFormData);
     setSlots([]);
     setSlotError("");
@@ -106,7 +112,7 @@ const ReservationForm = ({ onSubmit, onCancel, isLoading, token }) => {
     setSlotError("");
     
     try {
-      const availability = await getTimeSlots(token, { date, guests, source: "dashboard" });
+      const availability = await getTimeSlots(token, { date, guests, source: "dashboard", excludeReservationId: reservationId });
       if (requestId !== slotRequestId.current) return;
       
       if (availability && availability.slots && availability.slots.length > 0) {
@@ -153,6 +159,7 @@ const ReservationForm = ({ onSubmit, onCancel, isLoading, token }) => {
       slot: formData.slot,
       source: formData.source,
       special_notes: formData.special_notes.trim() || null,
+      ...(initialValues ? { table_id: formData.table_id || null } : {}),
     };
 
     await onSubmit(submissionData);
@@ -184,6 +191,8 @@ const ReservationForm = ({ onSubmit, onCancel, isLoading, token }) => {
           required
         />
       </div>
+
+      {initialValues ? <label className="block text-sm font-medium text-text-primary">Assigned table<select name="table_id" value={formData.table_id} onChange={handleInputChange} className="mt-1.5 w-full rounded-control border border-border bg-surface px-3 py-2.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"><option value="">Assign automatically</option>{(() => { const guests = Number(formData.guests); const maxSuitableCapacity = guests === 1 ? 4 : guests * 2; const candidates = tables.filter((table) => table.is_active && table.availability_status === "available" && Number(table.capacity) >= guests && Number(table.capacity) < maxSuitableCapacity); const selected = tables.find((table) => String(table.id) === String(formData.table_id)); return <>{selected && !candidates.some((table) => String(table.id) === String(selected.id)) ? <option value={selected.id} disabled>Current table {selected.table_number} needs reassignment</option> : null}{candidates.map((table) => <option key={table.id} value={table.id}>{table.table_number} · {table.capacity} seats</option>)}</>; })()}</select></label> : null}
 
       <div>
         <label className="block text-sm font-medium text-text-primary mb-1.5">
