@@ -52,6 +52,15 @@ export const validateRefreshRequest = (req, res, next) => {
   return next();
 };
 
+export const validatePasswordResetDestinationRequest = (req, res, next) => {
+  const token = req.body?.access_token;
+  if (typeof token !== "string" || token.length > 8192 || token.split(".").length !== 3) {
+    return next(badRequest("A recovery session is required", "INVALID_RECOVERY_SESSION"));
+  }
+  req.body = { access_token: token };
+  return next();
+};
+
 const validateText = (value, field, { max = 120 } = {}) => {
   if (typeof value !== "string" || !value.trim()) {
     throw badRequest(`${field} is required`, "VALIDATION_ERROR");
@@ -68,6 +77,10 @@ const validateText = (value, field, { max = 120 } = {}) => {
 
 export const validateRegisterRequest = (req, res, next) => {
   try {
+    const planSlug = req.body?.plan_slug ?? "starter";
+    const billingInterval = req.body?.billing_interval ?? "monthly";
+    if (!["starter", "growth"].includes(planSlug)) throw badRequest("Choose Starter or Growth to create an account. Enterprise is managed by Bookdine.", "INVALID_SIGNUP_PLAN");
+    if (!["monthly", "yearly"].includes(billingInterval)) throw badRequest("billing_interval must be monthly or yearly", "INVALID_BILLING_INTERVAL");
     req.body = {
       owner_name: validateText(req.body?.owner_name ?? req.body?.name, "owner_name"),
       owner_email: validateEmail(req.body?.owner_email ?? req.body?.email),
@@ -79,6 +92,8 @@ export const validateRegisterRequest = (req, res, next) => {
       ),
       restaurant_phone: validatePhone(req.body?.restaurant_phone ?? req.body?.owner_phone ?? req.body?.phone, "restaurant_phone"),
       restaurant_address: validateText(req.body?.restaurant_address ?? req.body?.address, "restaurant_address", { max: 300 }),
+      plan_slug: planSlug,
+      billing_interval: billingInterval,
     };
 
     next();

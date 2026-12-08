@@ -6,6 +6,7 @@ import { mapApiError } from "../utils/errorMapper.js";
 import { decodeJwtPayload, isTokenExpired } from "../utils/jwt.js";
 import { isRememberMeSessionExpired } from "../utils/sessionPolicy.js";
 import { announceAuthLogout, subscribeToAuthLogout } from "../utils/authSessionSync.js";
+import { getRecoveryClient, inspectRecoverySession } from "../services/passwordRecoveryService.js";
 import {
   clearAuthSession,
   getStoredAuthSession,
@@ -29,6 +30,7 @@ export const AuthProvider = ({ children }) => {
   const [isInitializing, setIsInitializing] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [authError, setAuthError] = useState(null);
+  const [recoveryActive, setRecoveryActive] = useState(() => window.localStorage.getItem("bookdine_password_recovery_active") === "true");
   const refreshInFlight = useRef(null);
   const sessionRevision = useRef(0);
 
@@ -94,8 +96,44 @@ export const AuthProvider = ({ children }) => {
   }, [clearSession, refreshSession]);
 
   useEffect(() => {
-    restoreSession().finally(() => setIsInitializing(false));
+    let mounted = true;
+    const restore = async () => {
+      await restoreSession();
+      if (window.location.pathname === "/reset-password") {
+        try {
+          const recovery = await inspectRecoverySession();
+          if (mounted) setRecoveryActive(Boolean(recovery));
+        } catch { if (mounted) setRecoveryActive(false); }
+      }
+      if (mounted) setIsInitializing(false);
+    };
+    restore();
+    return () => { mounted = false; };
   }, [restoreSession]);
+
+  useEffect(() => {
+    if (window.location.pathname !== "/reset-password") return undefined;
+    let subscription;
+    let active = true;
+    getRecoveryClient().then((client) => {
+      if (!active) return;
+      ({ data: { subscription } } = client.auth.onAuthStateChange((event) => {
+        if (event === "PASSWORD_RECOVERY") {
+          window.localStorage.setItem("bookdine_password_recovery_active", "true");
+          setRecoveryActive(true);
+        }
+      }));
+    }).catch(() => { /* Recovery remains unavailable until public Supabase settings are configured. */ });
+    return () => { active = false; subscription?.unsubscribe(); };
+  }, []);
+
+  useEffect(() => {
+    const syncRecoveryState = (event) => {
+      if (event.key === "bookdine_password_recovery_active") setRecoveryActive(event.newValue === "true");
+    };
+    window.addEventListener("storage", syncRecoveryState);
+    return () => window.removeEventListener("storage", syncRecoveryState);
+  }, []);
 
   useEffect(() => subscribeToAuthLogout(() => clearSession()), [clearSession]);
 
@@ -200,6 +238,21 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
+  const register = useCallback(async (details) => {
+    setIsSubmitting(true);
+    setAuthError(null);
+    try {
+      const data = await authService.register(details);
+      if (!isRestaurantRole(data.user?.role)) throw new Error("Your role is not allowed to access this application.");
+      const safeUser = dashboardUser(data.user);
+      saveAuthSession({ accessToken: data.access_token, refreshToken: data.refresh_token, user: safeUser, rememberMe: false });
+      setUser(safeUser); setAccessToken(data.access_token);
+      return data;
+    } catch (error) {
+      const message = mapApiError(error); setAuthError(message); throw error;
+    } finally { setIsSubmitting(false); }
+  }, []);
+
   const logout = useCallback(async () => {
     setIsSubmitting(true);
 
@@ -218,6 +271,8 @@ export const AuthProvider = ({ children }) => {
     }
   }, [accessToken, clearSession, refreshSession]);
 
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+
   const value = useMemo(
     () => ({
       user,
@@ -226,9 +281,12 @@ export const AuthProvider = ({ children }) => {
       isInitializing,
       isSubmitting,
       authError,
+      recoveryActive,
+      setRecoveryActive,
       login,
+      register,
       logout,
-      clearAuthError: () => setAuthError(null),
+      clearAuthError,
     }),
     [
       user,
@@ -236,8 +294,11 @@ export const AuthProvider = ({ children }) => {
       isInitializing,
       isSubmitting,
       authError,
+      recoveryActive,
       login,
+      register,
       logout,
+      clearAuthError,
     ]
   );
 

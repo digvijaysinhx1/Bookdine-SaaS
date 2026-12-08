@@ -16,6 +16,8 @@ import {
   completeWidgetBooking,
   releaseWidgetBooking,
 } from "./widgetOtp.service.js";
+import { createManagementSession, getManagementSession, revokeManagementSession } from "./reservationManagementSession.service.js";
+import { emitDomainEvent } from "./domainEvents.service.js";
 
 const getTenant = createTenantSlugResolver(supabaseAdmin);
 
@@ -60,51 +62,71 @@ export const sendPhoneOtp = async ({ slug, email, phoneNumber, ipAddress }) => {
     phoneNumber,
     email,
     ipAddress,
+    purpose: "reservation_creation",
   });
   return { request_id: requestId, development_otp: result.developmentCode };
 };
 
-export const sendManagementOtp = async ({ slug, reference, email, phoneNumber, ipAddress }) => {
+export const sendManagementOtp = async ({ slug, reference, phoneNumber, ipAddress }) => {
   const tenant = await getTenant(slug);
   await assertFeatureEnabled({ tenantId: tenant.id, entitlementKey: "customer_booking_widget" });
   await assertFeatureEnabled({ tenantId: tenant.id, entitlementKey: "sms_otp" });
-  const reservation = await reservationService.findCustomerReservation({ tenant_id: tenant.id, reference, email, phone_number: phoneNumber });
+  const reservation = await reservationService.findCustomerReservationByReferenceAndPhone({ tenant_id: tenant.id, reference, phone_number: phoneNumber });
   const requestId = randomUUID();
-  const otp = reservation ? await requestWidgetOtp({ requestId, tenantId: tenant.id, phoneNumber, email, ipAddress }) : null;
+  const otp = reservation ? await requestWidgetOtp({ requestId, tenantId: tenant.id, phoneNumber, email: reservation.customer_email, ipAddress, purpose: "reservation_management" }) : null;
+  if (reservation) await emitDomainEvent({ tenantId: tenant.id, actorType: "customer", action: "reservation.management_otp_requested", operation: "CREATE", resourceType: "reservation", resourceId: reservation.id });
   // Avoid revealing whether a booking reference and contact pair matched.
-  return { request_id: requestId, development_otp: otp?.developmentCode };
+  return { request_id: requestId, development_otp: otp?.developmentCode, reservation_matched: Boolean(reservation) };
 };
 
-const verifyManagementRequest = async ({ slug, reference, email, phoneNumber, otp, requestId }) => {
+export const verifyCustomerManagement = async ({ slug, reference, phoneNumber, otp, requestId }) => {
   const tenant = await getTenant(slug);
   await assertFeatureEnabled({ tenantId: tenant.id, entitlementKey: "customer_booking_widget" });
   await assertFeatureEnabled({ tenantId: tenant.id, entitlementKey: "sms_otp" });
-  const reservation = await reservationService.findCustomerReservation({ tenant_id: tenant.id, reference, email, phone_number: phoneNumber });
-  await verifyWidgetOtp({ requestId, tenantId: tenant.id, phoneNumber, email, code: otp });
+  const reservation = await reservationService.findCustomerReservationByReferenceAndPhone({ tenant_id: tenant.id, reference, phone_number: phoneNumber });
   if (!reservation) throw new HttpError(404, "Reservation could not be verified", "RESERVATION_NOT_FOUND");
-  return { tenant, reservation };
+  await verifyWidgetOtp({ requestId, tenantId: tenant.id, phoneNumber, email: reservation.customer_email, code: otp });
+  const session = await createManagementSession({ tenantId: tenant.id, reservationId: reservation.id, phoneNumber });
+  await emitDomainEvent({ tenantId: tenant.id, actorType: "customer", action: "reservation.management_otp_verified", operation: "CREATE", resourceType: "reservation", resourceId: reservation.id });
+  const { id, ...publicReservation } = reservationService.normalizeReservation(reservation);
+  return { ...session, reservation: { restaurant_name: tenant.name, ...publicReservation } };
 };
 
-export const manageCustomerReservation = async ({ slug, reference, email, phoneNumber, otp, requestId, action, reservation: changes }) => {
+export const getCustomerManagementReservation = async ({ slug, token }) => {
   const tenant = await getTenant(slug);
   await assertFeatureEnabled({ tenantId: tenant.id, entitlementKey: "customer_booking_widget" });
   await assertFeatureEnabled({ tenantId: tenant.id, entitlementKey: "reservation_management" });
-  const { reservation } = await verifyManagementRequest({ slug, reference, email, phoneNumber, otp, requestId });
-  if (action === "view") return reservationService.normalizeReservation(reservation);
-  if (action === "cancel") return reservationService.cancelReservation({ tenant_id: tenant.id, actorType: "customer", id: reservation.id });
-  if (action === "update") {
-    const allowed = {
-      date: changes.date,
-      slot: changes.slot,
-      guests: changes.guests,
-      guest_name: changes.guest_name,
-      phone_number: changes.phone_number,
-      email: changes.email,
-      special_notes: changes.special_notes,
-    };
-    return reservationService.editReservation({ tenant_id: tenant.id, actorType: "customer", id: reservation.id, reservation: allowed });
-  }
-  throw badRequest("action must be view, update, or cancel", "INVALID_ACTION");
+  const session = await getManagementSession(token);
+  if (session.tenantId !== String(tenant.id)) throw new HttpError(404, "Reservation was not found", "RESERVATION_NOT_FOUND");
+  const { id, ...publicReservation } = await reservationService.getReservation({ tenant_id: tenant.id, id: session.reservationId });
+  return { restaurant_name: tenant.name, ...publicReservation };
+};
+
+const scopedManagementId = async ({ slug, token }) => {
+  const tenant = await getTenant(slug);
+  const session = await getManagementSession(token);
+  if (session.tenantId !== String(tenant.id)) throw new HttpError(404, "Reservation was not found", "RESERVATION_NOT_FOUND");
+  return { tenant, id: session.reservationId };
+};
+
+export const updateCustomerManagementReservation = async ({ slug, token, reservation: changes }) => {
+  const { tenant, id } = await scopedManagementId({ slug, token });
+  await assertFeatureEnabled({ tenantId: tenant.id, entitlementKey: "reservation_management" });
+  const allowed = { date: changes.date, slot: changes.slot, guests: changes.guests, guest_name: changes.guest_name, phone_number: changes.phone_number, email: changes.email, special_notes: changes.special_notes };
+  return { ...(await reservationService.editReservation({ tenant_id: tenant.id, actorType: "customer", id, reservation: allowed })), restaurant_name: tenant.name };
+};
+
+export const cancelCustomerManagementReservation = async ({ slug, token }) => {
+  const { tenant, id } = await scopedManagementId({ slug, token });
+  await assertFeatureEnabled({ tenantId: tenant.id, entitlementKey: "reservation_management" });
+  const current = await reservationService.getReservation({ tenant_id: tenant.id, id });
+  if (String(current.status).toUpperCase() === "CANCELLED") return { ...current, restaurant_name: tenant.name };
+  return { ...(await reservationService.cancelReservation({ tenant_id: tenant.id, actorType: "customer", id })), restaurant_name: tenant.name };
+};
+
+export const revokeCustomerManagementSession = async ({ token }) => {
+  await getManagementSession(token);
+  await revokeManagementSession(token);
 };
 
 export const verifyAndBook = async ({

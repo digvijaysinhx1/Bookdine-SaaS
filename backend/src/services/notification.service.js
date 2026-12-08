@@ -26,6 +26,9 @@ export const markNotificationRead = async ({ recipientType, recipientId, id } = 
 };
 
 export const markAllNotificationsRead = async ({ recipientType, recipientId } = {}) => {
-  const { data, error } = await supabaseAdmin.from("notifications").update({ is_read: true, read_at: new Date().toISOString() }).match(recipient(recipientType, recipientId)).eq("is_read", false).select("id");
-  fail(error); return { marked_read: data?.length || 0 };
+  const filter = recipient(recipientType, recipientId);
+  const { count, error: countError } = await supabaseAdmin.from("notifications").select("id", { count: "exact", head: true }).match(filter).eq("is_read", false);
+  fail(countError);
+  const { error } = await supabaseAdmin.from("notifications").update({ is_read: true, read_at: new Date().toISOString() }).match(filter).eq("is_read", false);
+  fail(error); return { marked_read: count || 0 };
 };

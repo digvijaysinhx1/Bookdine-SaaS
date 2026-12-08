@@ -1,5 +1,8 @@
 export const ROUTES = Object.freeze({
   login: "/login",
+  forgotPassword: "/forgot-password",
+  resetPassword: "/reset-password",
+  signup: "/signup",
   dashboard: "/dashboard",
   settings: "/settings",
   tables: "/tables",
@@ -8,6 +11,7 @@ export const ROUTES = Object.freeze({
   auditLogs: "/audit-logs",
   analytics: "/analytics",
   subscription: "/subscription",
+  onboarding: "/onboarding",
   root: "/",
   platformLogin: "/platform-admin/login",
   platformAdmin: "/platform-admin",

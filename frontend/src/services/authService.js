@@ -11,6 +11,11 @@ export const login = async ({ email, password, rememberMe = false }) => {
   return response.data;
 };
 
+export const register = async (body) => {
+  const response = await apiClient(AUTH_ENDPOINTS.register, { method: "POST", body, skipAuthFailure: true });
+  return response.data;
+};
+
 export const logout = async (token, refreshToken) => {
   if (!token) {
     return { message: "Logged out successfully." };

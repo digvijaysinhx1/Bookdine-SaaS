@@ -20,6 +20,13 @@ import ReservationManagement from "./pages/public/ReservationManagement.jsx";
 import AuditLogs from "./pages/dashboard/AuditLogs.jsx";
 import Subscription from "./pages/dashboard/Subscription.jsx";
 import Pricing from "./pages/public/Pricing.jsx";
+import Onboarding from "./pages/auth/Onboarding.jsx";
+import OnboardingGate from "./routes/OnboardingGate.jsx";
+import Register from "./pages/auth/Register.jsx";
+import PlanCheckout from "./pages/auth/PlanCheckout.jsx";
+import Landing from "./pages/public/Landing.jsx";
+import ForgotPassword from "./pages/auth/ForgotPassword.jsx";
+import ResetPassword from "./pages/auth/ResetPassword.jsx";
 
 const Analytics = lazy(() => import("./pages/dashboard/Analytics.jsx"));
 
@@ -42,7 +49,7 @@ const AppRoutes = () => {
     );
   }
 
-  const defaultRoute = isAuthenticated ? ROUTES.dashboard : ROUTES.login;
+  const defaultRoute = isAuthenticated ? ROUTES.dashboard : ROUTES.root;
 
   return (
     <Routes>
@@ -50,15 +57,28 @@ const AppRoutes = () => {
       <Route path="/pricing" element={<Pricing />} />
       <Route path="/manage/:slug" element={<ReservationManagement />} />
       <Route path="/platform-admin/*" element={<PlatformAdmin />} />
-      <Route path={ROUTES.root} element={<Navigate to={defaultRoute} replace />} />
+      <Route element={<AuthLayout />}>
+        <Route path={ROUTES.forgotPassword} element={<ForgotPassword />} />
+        <Route path={ROUTES.resetPassword} element={<ResetPassword />} />
+      </Route>
+      <Route path={ROUTES.root} element={isAuthenticated ? <Navigate to={defaultRoute} replace /> : <Landing />} />
 
       <Route element={<PublicRoute />}>
         <Route element={<AuthLayout />}>
           <Route path={ROUTES.login} element={<Login />} />
+          <Route path={ROUTES.signup} element={<Register />} />
+        </Route>
+      </Route>
+
+      <Route element={<ProtectedRoute allowedRoles={["RESTAURANT_ADMIN"]} />}>
+        <Route path="/checkout" element={<PlanCheckout />} />
+        <Route element={<OnboardingGate onboarding />}>
+          <Route path={ROUTES.onboarding} element={<Onboarding />} />
         </Route>
       </Route>
 
       <Route element={<ProtectedRoute />}>
+        <Route element={<OnboardingGate />}>
         <Route element={<DashboardLayout />}>
           <Route path={ROUTES.dashboard} element={<Dashboard />} />
           <Route path={ROUTES.tables} element={<Tables />} />
@@ -70,6 +90,7 @@ const AppRoutes = () => {
             <Route path={ROUTES.staff} element={<Staff />} />
             <Route path={ROUTES.auditLogs} element={<AuditLogs />} />
           </Route>
+        </Route>
         </Route>
       </Route>
 

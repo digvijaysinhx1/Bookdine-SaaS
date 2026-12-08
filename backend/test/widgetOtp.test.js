@@ -58,6 +58,25 @@ test("development OTP enforces resend cooldown and five attempts", async () => {
   assert.equal(await store.verify({ requestId: "request-2", tenantId: 1, phoneNumber: "+14155552671", code: "123456" }), true);
 });
 
+test("reservation-management OTP uses separate phone/IP quotas and resend cooldown from booking OTP", async () => {
+  const store = createMemoryOtpStore({ secret: "test-only", generateCode: () => "123456" });
+  const calls = { createPhone: 0, createIp: 0, managePhone: 0, manageIp: 0 };
+  const limiter = (name) => ({ limit: async () => ({ success: ++calls[name] <= 1 }) });
+  const service = createWidgetOtpService({
+    store,
+    delivery: { sendVerification: async () => {} },
+    rateLimitersByPurpose: {
+      reservation_creation: [limiter("createPhone"), limiter("createIp")],
+      reservation_management: [limiter("managePhone"), limiter("manageIp")],
+    },
+    environment: { NODE_ENV: "production" },
+  });
+  const base = { tenantId: 12, phoneNumber: "+14155552671", email: "guest@example.com", ipAddress: "198.51.100.4" };
+  await service.request({ ...base, requestId: "manage-1", purpose: "reservation_management" });
+  await service.request({ ...base, requestId: "create-1", purpose: "reservation_creation" });
+  assert.deepEqual(calls, { createPhone: 1, createIp: 1, managePhone: 1, manageIp: 1 });
+});
+
 test("local code is exposed only when explicit development mode is enabled", async () => {
   const store = createMemoryOtpStore({ secret: "test-only", generateCode: () => "123456" });
   const devOtp = createWidgetOtpService({

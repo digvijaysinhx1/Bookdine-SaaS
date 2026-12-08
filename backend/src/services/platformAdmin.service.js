@@ -99,14 +99,20 @@ export const restaurantDetails = async (slug) => {
   const { data: tenant, error } = await db.from("tenants").select("id,name,email,phone,address,slug,created_at,is_active,opening_time,closing_time,timezone").eq("slug", slug).maybeSingle();
   fail(error);
   if (!tenant) throw new HttpError(404, "Restaurant not found", "RESTAURANT_NOT_FOUND");
-  const [{ data: users, error: userError }, { data: reservations, error: reservationError }, { data: activity, error: activityError }] = await Promise.all([
-    db.from("users").select("name,email,phone,role,is_active,created_at").eq("tenant_id", tenant.id).order("created_at", { ascending: true }),
-    db.from("reservations").select("status,tenant_tables!inner(tenant_id)").eq("tenant_tables.tenant_id", tenant.id),
+  const statusNames = ["PENDING", "CONFIRMED", "SEATED", "COMPLETED", "CANCELLED", "NO_SHOW"];
+  const reservationCounts = await Promise.all(["__all", ...statusNames].map((status) => {
+    let query = db.from("reservations").select("id,tenant_tables!inner(tenant_id)", { count: "exact", head: true }).eq("tenant_tables.tenant_id", tenant.id);
+    if (status !== "__all") query = query.in("status", [status, status.toLowerCase()]);
+    return query;
+  }));
+  const [{ data: users, error: userError }, { data: activity, error: activityError }] = await Promise.all([
+    db.from("users").select("name,email,phone,role,is_active,created_at").eq("tenant_id", tenant.id).order("created_at", { ascending: true }).limit(500),
     db.from("platform_activity").select("id,action,target_type,details,created_at").eq("target_id", slug).order("created_at", { ascending: false }).limit(10),
   ]);
-  fail(userError); fail(reservationError); fail(activityError);
+  fail(userError); fail(activityError); for (const result of reservationCounts) fail(result.error);
   const { id, ...publicTenant } = tenant;
-  return { restaurant: publicTenant, users: users || [], reservation_stats: { total: reservations?.length || 0, by_status: (reservations || []).reduce((acc, r) => { const k = String(r.status || "unknown").toUpperCase(); acc[k] = (acc[k] || 0) + 1; return acc; }, {}) }, recent_activity: (activity || []).filter(event => event.details?.slug === slug || event.details?.name === tenant.name).map(({ details, ...event }) => ({ ...event, details: Object.fromEntries(Object.entries(details || {}).filter(([key]) => !key.toLowerCase().includes("tenant") && !key.toLowerCase().endsWith("_id"))) })) };
+  const byStatus = Object.fromEntries(statusNames.map((status, index) => [status, reservationCounts[index + 1].count || 0]));
+  return { restaurant: publicTenant, users: users || [], reservation_stats: { total: reservationCounts[0].count || 0, by_status: byStatus }, recent_activity: (activity || []).filter(event => event.details?.slug === slug || event.details?.name === tenant.name).map(({ details, ...event }) => ({ ...event, details: Object.fromEntries(Object.entries(details || {}).filter(([key]) => !key.toLowerCase().includes("tenant") && !key.toLowerCase().endsWith("_id"))) })) };
 };
 
 export const setRestaurantStatus = async ({ slug, active, actorId }) => {

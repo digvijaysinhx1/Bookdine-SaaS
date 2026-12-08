@@ -8,7 +8,7 @@ const AuthLayout = () => {
           <div className="mb-8 text-center">
             <p className="text-2xl font-semibold text-text-primary">Bookdine</p>
             <p className="mt-1 text-sm text-text-secondary">
-              Sign in to manage your restaurant
+              Secure account access for Bookdine
             </p>
           </div>
           <Outlet />

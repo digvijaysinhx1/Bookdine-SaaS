@@ -19,6 +19,8 @@ export const entitlements = wrap((req) =>
 export const usage = wrap((req) =>
   service.getUsage({ tenantId: req.tenant_id }),
 );
+export const paymentHistory = wrap((req) => service.listPaymentHistory({ tenantId: req.tenant_id, page: req.query.page, pageSize: req.query.page_size, status: req.query.status, from: req.query.from, to: req.query.to }));
+export const subscriptionHistory = wrap((req) => service.listSubscriptionHistory({ tenantId: req.tenant_id, page: req.query.page, pageSize: req.query.page_size }));
 export const createCheckout = wrap((req) =>
   paymentService.createCheckout({
     tenantId: req.tenant_id,
@@ -53,6 +55,7 @@ export const platformSubscriptionList = wrap((req) =>
 export const platformSubscriptionBySlug = wrap((req) =>
   service.getPlatformSubscriptionBySlug(req.params.slug),
 );
+export const platformPaymentHistory = wrap(async (req) => service.listPaymentHistory({ tenantId: await service.resolveTenantIdBySlug(req.params.slug), page: req.query.page, pageSize: req.query.page_size, status: req.query.status, from: req.query.from, to: req.query.to }));
 export const plan = wrap((req) =>
   service.getPlan({ planId: req.params.planId }),
 );

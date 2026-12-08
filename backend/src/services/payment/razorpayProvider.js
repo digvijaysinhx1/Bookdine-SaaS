@@ -18,6 +18,9 @@ const configuration = (environment = process.env) => {
 export const createRazorpayProvider = ({ environment = process.env, client } = {}) => {
   const { keyId, keySecret, mode } = configuration(environment);
   const razorpay = client || new Razorpay({ key_id: keyId, key_secret: keySecret });
+  // The pinned Razorpay SDK uses Axios; set its request timeout on the client
+  // so provider outages cannot keep checkout/verification requests open.
+  if (razorpay.api?.rq?.defaults) razorpay.api.rq.defaults.timeout = 10_000;
   return {
     keyId,
     mode,

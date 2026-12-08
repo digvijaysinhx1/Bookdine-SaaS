@@ -11,7 +11,8 @@ import PageContainer from "../../../components/PageContainer.jsx";
 import PageHeader from "../../../components/PageHeader.jsx";
 import Select from "../../../components/Select.jsx";
 import StatusBadge from "../../../components/StatusBadge.jsx";
-import { assignPlatformPlan, getPlatformPlans, getPlatformSubscription, removeTenantEntitlement, resetTenantEntitlement, saveTenantEntitlement, updateEnterprisePricing, updatePlatformStatus } from "../../../services/platformSubscriptionService.js";
+import { assignPlatformPlan, getPlatformPlans, getPlatformSubscription, getPlatformPaymentHistory, removeTenantEntitlement, resetTenantEntitlement, saveTenantEntitlement, updateEnterprisePricing, updatePlatformStatus } from "../../../services/platformSubscriptionService.js";
+import { getPlatformBillingActivity } from "../../../services/platformAdminService.js";
 
 const STATUSES = ["trialing", "active", "past_due", "cancelled", "expired", "suspended"];
 const CAPACITY_KEYS = new Set(["max_locations", "max_tables", "max_staff", "max_monthly_reservations"]);
@@ -35,11 +36,14 @@ export default function AdminSubscriptionDetail({ token }) {
   const [currency, setCurrency] = useState("INR");
   const [values, setValues] = useState({});
   const [confirmation, setConfirmation] = useState(null);
+  const [payments, setPayments] = useState({ items: [], pagination: { page: 1, total_pages: 0 } });
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState("");
+  const [subscriptionHistory, setSubscriptionHistory] = useState({ items: [] });
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const [subscriptionResponse, plansResponse] = await Promise.all([getPlatformSubscription(token, slug), getPlatformPlans(token)]);
+      const [subscriptionResponse, plansResponse, paymentsResponse, historyResponse] = await Promise.all([getPlatformSubscription(token, slug), getPlatformPlans(token), getPlatformPaymentHistory(token, slug), getPlatformBillingActivity(token, { tenant: slug, page: "1", page_size: "10" })]);
       const next = subscriptionResponse.data;
       setData(next); setPlans(plansResponse.data || []);
       setPlanSlug(next.subscription.plan?.slug || "starter");
@@ -50,9 +54,13 @@ export default function AdminSubscriptionDetail({ token }) {
       setPriceMajor(next.subscription.agreed_price_amount_minor == null ? "" : String(next.subscription.agreed_price_amount_minor / 100));
       setCurrency(next.subscription.agreed_price_currency || "INR");
       setValues(Object.fromEntries(Object.entries(next.effective_entitlements || {}).map(([key, item]) => [key, item.value])));
+      setPayments(paymentsResponse.data);
+      setSubscriptionHistory(historyResponse.data);
     } catch (exception) { setError(exception.message || "Unable to load this restaurant’s subscription."); }
     finally { setLoading(false); }
   }, [token, slug]);
+  const loadPayments = async (page, status = paymentStatusFilter) => { try { setPayments((await getPlatformPaymentHistory(token, slug, page, status ? { status } : {})).data); } catch (exception) { setError(exception.message || "Unable to load payment history."); } };
+  const loadSubscriptionHistory = async (page) => { try { setSubscriptionHistory((await getPlatformBillingActivity(token, { tenant: slug, page: String(page), page_size: "10" })).data); } catch (exception) { setError(exception.message || "Unable to load subscription history."); } };
   useEffect(() => { load(); }, [load]);
 
   const subscription = data?.subscription;
@@ -102,15 +110,29 @@ export default function AdminSubscriptionDetail({ token }) {
       </div>
     </Card>
 
-    <Card title="Recent payment references" description="Provider IDs and payment state for support and reconciliation. This is not a financial analytics view.">
-      {data.payments?.length ? <div className="space-y-3">{data.payments.map((payment) => <div key={payment.id} className="grid gap-2 rounded-control border border-border p-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+    <Card title="Restaurant onboarding" description="Setup completion state recorded for this tenant.">
+      <Info label="Status" value={data.restaurant.onboarding_completed ? "Completed" : "In progress"} />
+      <Info label="Completed at" value={date(data.restaurant.onboarding_completed_at)} />
+    </Card>
+
+    <Card title="Payment history" description="Payment state and provider references for support and reconciliation.">
+      <div className="mb-4 max-w-xs"><Select label="Payment status" value={paymentStatusFilter} onChange={(event) => { const status = event.target.value; setPaymentStatusFilter(status); void loadPayments(1, status); }}><option value="">All statuses</option><option value="captured">Captured</option><option value="failed">Failed</option><option value="pending">Pending</option><option value="created">Created</option><option value="authorized">Authorized</option><option value="refunded">Refunded</option></Select></div>
+      {payments.items?.length ? <div className="space-y-3">{payments.items.map((payment, index) => <div key={`${payment.provider_order_id || "payment"}-${index}`} className="grid gap-2 rounded-control border border-border p-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
         <Info label="Status" value={<StatusBadge status={payment.status} />} />
         <Info label="Amount" value={`${payment.currency} ${number(payment.amount_minor / 100)}`} />
         <Info label="Provider" value={payment.provider} />
-        <Info label="Paid at" value={date(payment.paid_at)} />
-        <Info label="Order ID" value={payment.provider_order_id} />
-        <Info label="Payment ID" value={payment.provider_payment_id} />
+        <Info label="Payment date" value={date(payment.paid_at || payment.created_at)} />
+        <Info label="Plan" value={payment.plans?.name || subscription.plan?.name} />
+        <Info label="Billing interval" value={payment.billing_interval} />
+        <Info label="Order reference" value={payment.provider_order_id} />
+        <Info label="Payment reference" value={payment.provider_payment_id} />
       </div>)}</div> : <p className="text-sm text-text-secondary">No payment records yet.</p>}
+      {payments.pagination.total_pages > 1 ? <div className="mt-4 flex items-center justify-between text-sm"><span>Page {payments.pagination.page} of {payments.pagination.total_pages}</span><div className="flex gap-2"><Button size="sm" variant="secondary" disabled={payments.pagination.page <= 1} onClick={() => loadPayments(payments.pagination.page - 1)}>Previous</Button><Button size="sm" variant="secondary" disabled={payments.pagination.page >= payments.pagination.total_pages} onClick={() => loadPayments(payments.pagination.page + 1)}>Next</Button></div></div> : null}
+    </Card>
+
+    <Card title="Subscription history" description="Recorded subscription changes from the existing audit log.">
+      {subscriptionHistory.items?.length ? <ul className="divide-y divide-border">{subscriptionHistory.items.map((event, index) => <li key={`${event.timestamp}-${index}`} className="grid gap-2 py-3 sm:grid-cols-[minmax(10rem,0.8fr)_minmax(0,1fr)]"><span className="text-xs text-text-secondary">{date(event.timestamp)}</span><span className="text-sm"><strong className="capitalize">{String(event.action).replaceAll(".", " ")}</strong>{event.previous?.status || event.current?.status ? <span className="ml-2 text-text-secondary">{event.previous?.status ? `${event.previous.status.replaceAll("_", " ")} → ` : ""}{event.current?.status || "started"}</span> : null}{event.current?.billing_interval ? <span className="ml-2 text-text-secondary">· {event.current.billing_interval}</span> : null}</span></li>)}</ul> : <p className="text-sm text-text-secondary">No subscription events recorded.</p>}
+      {subscriptionHistory.pagination?.total_pages > 1 ? <div className="mt-3 flex items-center justify-between text-sm"><span>Page {subscriptionHistory.pagination.page} of {subscriptionHistory.pagination.total_pages}</span><div className="flex gap-2"><Button size="sm" variant="secondary" disabled={subscriptionHistory.pagination.page <= 1} onClick={() => loadSubscriptionHistory(subscriptionHistory.pagination.page - 1)}>Previous</Button><Button size="sm" variant="secondary" disabled={subscriptionHistory.pagination.page >= subscriptionHistory.pagination.total_pages} onClick={() => loadSubscriptionHistory(subscriptionHistory.pagination.page + 1)}>Next</Button></div></div> : null}
     </Card>
 
     <Card title="Usage" description="Calculated by the centralized subscription usage service. Existing data is retained after plan changes.">

@@ -118,8 +118,15 @@ export const createSubscriptionPaymentService = ({
       );
     if (!targetPlan.is_active)
       throw conflict("Selected plan is not available", "PLAN_INACTIVE");
-    if (current.plan_id === targetPlan.id)
+    if (current.plan_id === targetPlan.id) {
+      const [{ data: tenant, error: tenantError }, { data: paidPayments, error: paymentError }] = await Promise.all([
+        db.from("tenants").select("onboarding_completed").eq("id", tenantId).maybeSingle(),
+        db.from("payments").select("id").eq("tenant_id", tenantId).eq("subscription_id", current.id).eq("status", "captured").limit(1),
+      ]);
+      fail(tenantError); fail(paymentError);
+      if (current.status === "trialing" && tenant?.onboarding_completed === false && !paidPayments?.length) return;
       throw conflict("This plan is already active", "PLAN_ALREADY_ACTIVE");
+    }
     if (targetPlan.slug === current.plans.slug) return;
     const { data: currentPricing, error } = await db
       .from("plan_pricing")

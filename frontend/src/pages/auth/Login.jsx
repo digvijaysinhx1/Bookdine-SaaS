@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import Button from "../../components/Button.jsx";
 import ErrorMessage from "../../components/ErrorMessage.jsx";
 import Input from "../../components/Input.jsx";
@@ -10,6 +10,7 @@ import { validateLoginForm } from "../../utils/validation.js";
 const Login = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const { login, isSubmitting, authError, clearAuthError } = useAuth();
 
   const [formData, setFormData] = useState({
@@ -64,7 +65,9 @@ const Login = () => {
         password: formData.password,
         rememberMe: formData.rememberMe,
       });
-      navigate(redirectPath, { replace: true });
+      const selectedPlan = searchParams.get("plan");
+      const billing = searchParams.get("billing");
+      navigate(["starter", "growth"].includes(selectedPlan) && ["monthly", "yearly"].includes(billing) ? `/checkout?plan=${selectedPlan}&billing=${billing}` : redirectPath, { replace: true });
     } catch {
       // Error state is handled by AuthContext and surfaced below.
     }
@@ -126,6 +129,10 @@ const Login = () => {
           }
         />
 
+        <div className="-mt-2 text-right">
+          <a className="text-sm font-medium text-brand-700 hover:underline" href={ROUTES.forgotPassword}>Forgot password?</a>
+        </div>
+
         <label className="flex items-center gap-2 text-sm text-text-secondary">
           <input
             type="checkbox"
@@ -148,6 +155,7 @@ const Login = () => {
         </Button>
       </form>
       <p className="mt-5 text-center text-sm text-text-secondary">Compare plans <a className="font-medium text-brand-700 hover:underline" href="/pricing">View pricing</a></p>
+      <p className="mt-2 text-center text-sm text-text-secondary">New to Bookdine? <a className="font-medium text-brand-700 hover:underline" href={`/signup${searchParams.has("plan") ? `?plan=${encodeURIComponent(searchParams.get("plan"))}&billing=${encodeURIComponent(searchParams.get("billing") || "monthly")}` : ""}`}>Create an account</a></p>
     </div>
   );
 };

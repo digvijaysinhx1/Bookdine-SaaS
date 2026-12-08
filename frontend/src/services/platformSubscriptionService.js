@@ -4,6 +4,7 @@ const base = "/subscriptions";
 const segment = (value) => encodeURIComponent(value);
 export const listPlatformSubscriptions = (token, query) => platformAdminRequest(`${base}?${new URLSearchParams(query)}`, token);
 export const getPlatformSubscription = (token, slug) => platformAdminRequest(`${base}/slug/${segment(slug)}`, token);
+export const getPlatformPaymentHistory = (token, slug, page = 1, filters = {}) => platformAdminRequest(`${base}/slug/${segment(slug)}/payments?${new URLSearchParams({ page: String(page), page_size: "10", ...filters })}`, token);
 export const getPlatformPlans = (token) => platformAdminRequest(`${base}/plans`, token);
 export const assignPlatformPlan = (token, slug, body) => platformAdminRequest(`${base}/slug/${segment(slug)}/plan`, token, { method: "PUT", body });
 export const updatePlatformStatus = (token, slug, body) => platformAdminRequest(`${base}/slug/${segment(slug)}/status`, token, { method: "PATCH", body });

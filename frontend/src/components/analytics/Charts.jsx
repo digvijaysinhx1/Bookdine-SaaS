@@ -5,6 +5,7 @@ import { AriaComponent, GridComponent, TooltipComponent } from "echarts/componen
 import { CanvasRenderer } from "echarts/renderers";
 import ReactEChartsCore from "echarts-for-react/lib/core";
 import { baseChartOption, chartTheme, formatChartNumber, formatStatusLabel } from "./chartTheme.js";
+import { buildRevenueBuckets } from "../../pages/platform-admin/components/billingReport.js";
 
 echarts.use([BarChart, LineChart, PieChart, AriaComponent, GridComponent, TooltipComponent, CanvasRenderer]);
 
@@ -56,6 +57,23 @@ export function TrendChart({ rows, periodLabel }) {
   }), [rows, values]);
   if (total === 0) return null;
   return <EChart option={option} summary={`${formatChartNumber(total)} reservations across ${periodLabel}. Peak: ${peak?.date}, ${formatChartNumber(peak?.total)} reservations.`} height={270} />;
+}
+
+export function RevenueTrendChart({ rows = [], currency = "INR", from, to }) {
+  const buckets = useMemo(() => buildRevenueBuckets(rows, currency, from, to), [rows, currency, from, to]);
+  const { labels, values, unit } = useMemo(() => {
+    return { labels: buckets.keys.map((key) => buckets.unit === "Monthly" ? key : key.slice(5)), values: buckets.values, unit: buckets.unit };
+  }, [buckets]);
+  const formatter = useMemo(() => new Intl.NumberFormat(undefined, { style: "currency", currency, maximumFractionDigits: 2 }), [currency]);
+  const option = useMemo(() => ({
+    ...baseChartOption,
+    tooltip: { trigger: "axis", formatter: (items) => `${items?.[0]?.axisValueLabel || ""}<br/>${formatter.format(items?.[0]?.data || 0)}` },
+    grid: { top: 18, left: 12, right: 18, bottom: 34, containLabel: true },
+    xAxis: { type: "category", boundaryGap: false, data: labels, ...commonAxis, axisLabel: { ...commonAxis.axisLabel, hideOverlap: true } },
+    yAxis: { type: "value", min: 0, axisLabel: { ...commonAxis.axisLabel, formatter: (value) => formatter.format(value) }, splitLine: { lineStyle: { color: chartTheme.grid } } },
+    series: [{ name: "Captured revenue", type: "line", data: values, smooth: false, showSymbol: labels.length < 32, symbolSize: 5, itemStyle: { color: chartTheme.green }, lineStyle: { color: chartTheme.green, width: 3 }, areaStyle: { color: chartTheme.green, opacity: 0.12 } }],
+  }), [formatter, labels, values]);
+  return <EChart option={option} summary={`${unit} captured revenue in ${currency} from ${from} to ${to}.`} height={280} />;
 }
 
 export function DonutChart({ rows, kind = "source" }) {

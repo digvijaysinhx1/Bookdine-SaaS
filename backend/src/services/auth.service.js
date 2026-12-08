@@ -8,6 +8,7 @@ import { isInactiveAccount } from "../utils/accountStatus.js";
 import { createSupabaseAuthUser, createSupabasePasswordVerifier, deleteSupabaseAuthUser } from "./supabaseAuth.service.js";
 import { emitDomainEvent } from "./domainEvents.service.js";
 import { createAuthSessionClaims, readRefreshSessionClaims } from "../utils/authSession.js";
+import { classifyTenantUniqueViolation, tenantInsertConflict } from "../utils/tenantInsertConflict.js";
 
 const getJwtOptions = () => ({
   expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "15m",
@@ -120,6 +121,31 @@ const ensureEmailIsAvailable = async (email) => {
   }
 };
 
+const ensureTenantContactsAreAvailable = async ({ email, phone }) => {
+  const [emailResult, phoneResult] = await Promise.all([
+    supabaseAdmin.from("tenants").select("id,slug").eq("email", email).limit(1),
+    supabaseAdmin.from("tenants").select("id,slug").eq("phone", phone).limit(1),
+  ]);
+  if (emailResult.error) throw new Error(emailResult.error.message);
+  if (phoneResult.error) throw new Error(phoneResult.error.message);
+  const emailTenant = emailResult.data?.[0];
+  const phoneTenant = phoneResult.data?.[0];
+  if (emailTenant && phoneTenant && String(emailTenant.id) === String(phoneTenant.id)) {
+    // A previous request may have inserted the tenant before failing. Reuse it
+    // only when it has no owner profile, so signup can safely finish.
+    const { data: owner, error } = await supabaseAdmin
+      .from("users")
+      .select("id")
+      .eq("tenant_id", emailTenant.id)
+      .limit(1);
+    if (error) throw new Error(error.message);
+    if (!owner?.length) return emailTenant;
+  }
+  if (emailTenant) throw tenantInsertConflict("email");
+  if (phoneTenant) throw tenantInsertConflict("phone");
+  return null;
+};
+
 export const register = async ({
   owner_name,
   owner_email,
@@ -128,15 +154,27 @@ export const register = async ({
   restaurant_name,
   restaurant_phone,
   restaurant_address,
+  plan_slug = "starter",
+  billing_interval = "monthly",
 }) => {
   await ensureEmailIsAvailable(owner_email);
+  const reusableTenant = await ensureTenantContactsAreAvailable({ email: owner_email, phone: restaurant_phone });
+
+  if (!["starter", "growth"].includes(plan_slug) || !["monthly", "yearly"].includes(billing_interval)) throw conflict("The selected plan or billing interval is not available", "INVALID_SIGNUP_PLAN");
+  const { data: selectedPlan, error: planError } = await supabaseAdmin.from("plans").select("id,slug,is_active").eq("slug", plan_slug).maybeSingle();
+  if (planError) throw new Error(planError.message);
+  if (!selectedPlan?.is_active) throw conflict("The selected plan is not available", "PLAN_INACTIVE");
+  const { data: selectedPrice, error: priceError } = await supabaseAdmin.from("plan_pricing").select("amount_minor,currency,is_custom,is_active").eq("plan_id", selectedPlan.id).eq("billing_interval", billing_interval).maybeSingle();
+  if (priceError) throw new Error(priceError.message);
+  if (!selectedPrice?.is_active || selectedPrice.is_custom || selectedPrice.amount_minor == null || selectedPrice.currency !== "INR") throw conflict("Pricing is not available for the selected plan", "PRICING_UNAVAILABLE");
 
   const baseSlug = slugify(restaurant_name);
-  let tenant;
+  let tenant = reusableTenant;
   let tenantError;
+  let slug = reusableTenant?.slug;
   // The unique database index is the concurrency guard. Retry only slug conflicts.
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const slug = attempt === 0 ? baseSlug : `${baseSlug}-${randomUUID().slice(0, 8)}`;
+  for (let attempt = 0; !tenant && attempt < 4; attempt += 1) {
+    slug = attempt === 0 ? baseSlug : `${baseSlug}-${randomUUID().slice(0, 8)}`;
     const inserted = await supabaseAdmin.from("tenants").insert({
       name: restaurant_name,
       slug,
@@ -147,19 +185,24 @@ export const register = async ({
       closing_time: "22:00",
       max_guest: 15,
       is_active: "active",
+      onboarding_completed: false,
     }).select("id").single();
     tenant = inserted.data;
     tenantError = inserted.error;
-    if (!tenantError || tenantError.code !== "23505") break;
+    if (classifyTenantUniqueViolation(tenantError) !== "slug") break;
   }
 
   if (tenantError) {
+    const type = classifyTenantUniqueViolation(tenantError);
+    if (type !== "slug") throw tenantInsertConflict(type) || new Error("Tenant creation failed");
     throw new Error(tenantError.message);
   }
 
   let authUser;
   let profile;
   try {
+    const { error: subscriptionError } = await supabaseAdmin.from("subscriptions").update({ plan_id: selectedPlan.id, billing_interval }).eq("tenant_id", tenant.id).eq("status", "trialing");
+    if (subscriptionError) throw new Error(subscriptionError.message);
     authUser = await createSupabaseAuthUser({ adminClient: supabaseAdmin, email: owner_email, password, name: owner_name });
     const { data, error } = await supabaseAdmin.from("users").insert({
       id: authUser.id,
@@ -191,8 +234,15 @@ export const register = async ({
       try { await deleteSupabaseAuthUser(supabaseAdmin, authUser.id); }
       catch (cleanupError) { console.error("Could not clean up orphaned Supabase Auth user", cleanupError); }
     }
-    const { error: tenantCleanupError } = await supabaseAdmin.from("tenants").delete().eq("id", tenant.id);
-    if (tenantCleanupError) console.error("Could not clean up tenant after failed owner registration", tenantCleanupError);
+    // New tenant creation also creates a trial subscription. The FK from
+    // subscriptions to tenants is NO ACTION, so remove that row before the
+    // tenant or failed registrations leave unusable contact details behind.
+    if (!reusableTenant) {
+      const { error: subscriptionCleanupError } = await supabaseAdmin.from("subscriptions").delete().eq("tenant_id", tenant.id);
+      if (subscriptionCleanupError) console.error("Could not clean up subscription after failed owner registration", subscriptionCleanupError);
+      const { error: tenantCleanupError } = await supabaseAdmin.from("tenants").delete().eq("id", tenant.id);
+      if (tenantCleanupError) console.error("Could not clean up tenant after failed owner registration", tenantCleanupError);
+    }
     throw error;
   }
 };
@@ -206,3 +256,18 @@ export const logout = async ({ refresh_token } = {}) => {
   }
   return { message: "Logged out successfully." };
 };
+
+export const createPasswordResetDestinationResolver = ({ authClient = supabase, profileClient = supabaseAdmin } = {}) => async (accessToken) => {
+  const { data: authData, error: authError } = await authClient.auth.getUser(accessToken);
+  if (authError || !authData?.user?.id) throw unauthorized("The password recovery session is invalid or expired", "INVALID_RECOVERY_SESSION");
+  const [restaurantProfile, platformProfile] = await Promise.all([
+    profileClient.from("users").select("id").eq("id", authData.user.id).maybeSingle(),
+    profileClient.from("platform_admins").select("id").eq("id", authData.user.id).maybeSingle(),
+  ]);
+  if (restaurantProfile.error || platformProfile.error) throw new Error("Could not resolve the account login page");
+  if (platformProfile.data) return { login_path: "/platform-admin/login" };
+  if (restaurantProfile.data) return { login_path: "/login" };
+  throw unauthorized("The account profile was not found", "USER_PROFILE_NOT_FOUND");
+};
+
+export const getPasswordResetDestination = createPasswordResetDestinationResolver();

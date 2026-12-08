@@ -61,6 +61,7 @@ const Dashboard = () => {
   if (error && !overview) return <PageContainer flush><PageHeader title="Dashboard" description="Overview of today's restaurant activity." /> <ErrorState className="mt-6" description={error} onRetry={() => loadOverview()} /></PageContainer>;
 
   const counts = overview?.status_counts || {};
+  const resources = overview?.restaurant_resources;
   return <PageContainer flush className="max-w-none">
     <div className="mx-auto max-w-7xl space-y-6">
       <PageHeader title="Dashboard" description={`Overview of today's activity${overview?.restaurant_name ? ` at ${overview.restaurant_name}` : ""}.`} action={actionLinks} />
@@ -71,6 +72,9 @@ const Dashboard = () => {
         <MetricCard label="Today's reservations" value={overview?.today_total ?? 0} trend="Bookings scheduled for today" />
         <MetricCard label="Upcoming reservations" value={overview?.upcoming_total ?? 0} trend="After today, through the next 30 days" />
       </section>
+
+      {resources ? <Card title="Restaurant setup" description="Current resources and subscription capacity."><div className="grid gap-3 sm:grid-cols-3"><div className="rounded-control bg-surface-muted p-3 text-sm"><p className="text-text-secondary">Tables</p><p className="mt-1 font-semibold">{resources.tables} / {resources.entitlements?.max_tables?.value ?? "—"}</p></div><div className="rounded-control bg-surface-muted p-3 text-sm"><p className="text-text-secondary">Additional staff</p><p className="mt-1 font-semibold">{resources.additional_staff} / {resources.entitlements?.max_staff?.value ?? "—"}</p></div><div className="rounded-control bg-surface-muted p-3 text-sm"><p className="text-text-secondary">Subscription</p><p className="mt-1 font-semibold capitalize">{resources.subscription?.plan?.name || "Plan"} · {resources.subscription?.status || "Unknown"}</p></div></div></Card> : null}
+      {user?.role === "RESTAURANT_ADMIN" && resources?.tables === 0 && overview?.upcoming_total === 0 ? <Card title="Start receiving reservations" description="Add your first table and check your restaurant settings. Your reservation totals will update as real bookings arrive."><div className="flex flex-wrap gap-3"><Link className="inline-flex min-h-10 items-center justify-center rounded-control bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700" to={ROUTES.tables}>Add your first table</Link><Link className="inline-flex min-h-10 items-center justify-center rounded-control border border-border bg-surface px-4 py-2 text-sm font-medium text-text-primary hover:bg-surface-muted" to={ROUTES.settings}>Review restaurant settings</Link></div></Card> : null}
 
       <Card title="Reservation status" description="Reservations in the upcoming 30-day window." actions={<Button variant="secondary" size="sm" onClick={() => loadOverview({ showLoading: false })}>Refresh</Button>}>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">

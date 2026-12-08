@@ -3,6 +3,7 @@ import * as controller from "../controllers/subscription.controller.js";
 const router = express.Router();
 router.get("/", controller.platformSubscriptionList);
 router.get("/slug/:slug", controller.platformSubscriptionBySlug);
+router.get("/slug/:slug/payments", controller.platformPaymentHistory);
 router.put("/slug/:slug/plan", controller.assignBySlug);
 router.patch("/slug/:slug/status", controller.stateBySlug);
 router.put("/slug/:slug/pricing", controller.pricingBySlug);

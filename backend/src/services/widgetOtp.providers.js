@@ -18,9 +18,9 @@ export const createUpstashOtpStore = (redis) => {
     state.emailHash === hash(email);
 
   return {
-    async issue({ requestId, tenantId, phoneNumber, email }) {
+    async issue({ requestId, tenantId, phoneNumber, email, purpose = "reservation_creation" }) {
       const cooldown = await redis.set(
-        `bookdine:widget:otp:cooldown:${hash(`${tenantId}:${phoneNumber}`)}`,
+        `bookdine:widget:otp:cooldown:${purpose}:${hash(`${tenantId}:${phoneNumber}`)}`,
         "1",
         { nx: true, ex: RESEND_COOLDOWN_SECONDS },
       );
@@ -177,16 +177,33 @@ export const createProductionWidgetOtpService = (environment = process.env) => {
     url: environment.UPSTASH_REDIS_REST_URL,
     token: environment.UPSTASH_REDIS_REST_TOKEN,
   });
+  const numberEnv = (name, fallback) => {
+    const value = Number(environment[name]);
+    return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+  };
+  const windowEnv = (name, fallback) => environment[name] || fallback;
   const phoneRateLimit = new Ratelimit({
     redis,
-    limiter: Ratelimit.slidingWindow(5, "1 h"),
+    limiter: Ratelimit.slidingWindow(numberEnv("RESERVATION_CREATE_OTP_PHONE_RATE_LIMIT_MAX", 5), windowEnv("RESERVATION_CREATE_OTP_PHONE_RATE_LIMIT_WINDOW", "1 h")),
     prefix: "bookdine:widget:otp:rate:phone",
     analytics: false,
   });
   const ipRateLimit = new Ratelimit({
     redis,
-    limiter: Ratelimit.slidingWindow(20, "1 h"),
+    limiter: Ratelimit.slidingWindow(numberEnv("RESERVATION_CREATE_OTP_IP_RATE_LIMIT_MAX", 20), windowEnv("RESERVATION_CREATE_OTP_IP_RATE_LIMIT_WINDOW", "1 h")),
     prefix: "bookdine:widget:otp:rate:ip",
+    analytics: false,
+  });
+  const managementPhoneRateLimit = new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(numberEnv("RESERVATION_MANAGE_OTP_PHONE_RATE_LIMIT_MAX", 5), windowEnv("RESERVATION_MANAGE_OTP_PHONE_RATE_LIMIT_WINDOW", "1 h")),
+    prefix: "bookdine:reservation:manage:otp:rate:phone",
+    analytics: false,
+  });
+  const managementIpRateLimit = new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(numberEnv("RESERVATION_MANAGE_OTP_IP_RATE_LIMIT_MAX", 20), windowEnv("RESERVATION_MANAGE_OTP_IP_RATE_LIMIT_WINDOW", "1 h")),
+    prefix: "bookdine:reservation:manage:otp:rate:ip",
     analytics: false,
   });
 
@@ -209,7 +226,10 @@ export const createProductionWidgetOtpService = (environment = process.env) => {
       authToken: environment.TWILIO_AUTH,
       serviceSid: environment.TWILIO_SERVICE_SID,
     }),
-    rateLimiters: [phoneRateLimit, ipRateLimit],
+    rateLimitersByPurpose: {
+      reservation_creation: [phoneRateLimit, ipRateLimit],
+      reservation_management: [managementPhoneRateLimit, managementIpRateLimit],
+    },
     environment: { NODE_ENV: "production" },
   });
 };

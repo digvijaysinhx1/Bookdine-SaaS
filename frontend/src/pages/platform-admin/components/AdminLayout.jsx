@@ -11,6 +11,7 @@ const NAV_ITEMS = [
   ["Activity", "/platform-admin/activity"],
   ["Audit logs", "/platform-admin/audit-logs"],
   ["Subscriptions", "/platform-admin/subscriptions"],
+  ["Billing", "/platform-admin/billing"],
   ["Plans", "/platform-admin/plans"],
 ];
 const TITLES = {
@@ -21,6 +22,7 @@ const TITLES = {
   "/platform-admin/activity": "Activity",
   "/platform-admin/audit-logs": "Audit logs",
   "/platform-admin/subscriptions": "Subscription management",
+  "/platform-admin/billing": "Financial management",
   "/platform-admin/plans": "Plan management",
 };
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';

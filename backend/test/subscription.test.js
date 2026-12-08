@@ -42,6 +42,7 @@ class FakeQuery {
   eq(key, value) { this.filters.push((row) => String(row[key]) === String(value)); return this; }
   in(key, values) { this.filters.push((row) => values.includes(row[key])); return this; }
   order() { return this; }
+  range(from, to) { this.slice = [from, to]; return this; }
   limit() { return this; }
   gte() { return this; }
   lt() { return this; }
@@ -61,6 +62,7 @@ class FakeQuery {
     if (this.operation === "delete") { this.db.tables[this.table] = (this.db.tables[this.table] || []).filter((row) => !rows.includes(row)); rows = []; }
     if (this.operation === "upsert") { rows = [this.payload]; this.db.tables[this.table].push(this.payload); }
     const count = this.db.counts[this.table] ?? rows.length;
+    if (this.slice) rows = rows.slice(this.slice[0], this.slice[1] + 1);
     return { data: this.countOnly ? null : single ? rows[0] || null : rows, count, error: null };
   }
 }
@@ -68,6 +70,36 @@ const fakeDb = (overrides = {}) => ({
   tables: structuredClone({ ...baseTables, ...(overrides.tables || {}) }),
   counts: { tenant_tables: 23, users: 8, reservations: 318, ...(overrides.counts || {}) },
   from(table) { return new FakeQuery(this, table); },
+});
+
+test("owner payment history is tenant-scoped, paginated, and returns safe provider references", async () => {
+  const payments = [
+    { tenant_id: tenantA, provider_order_id: "order-a1", provider_payment_id: "pay-a1", amount_minor: 79900, currency: "INR", status: "captured", created_at: "2026-11-02" },
+    { tenant_id: tenantA, provider_order_id: "order-a2", provider_payment_id: null, amount_minor: 79900, currency: "INR", status: "pending", created_at: "2026-11-01" },
+    { tenant_id: tenantB, provider_order_id: "order-b1", provider_payment_id: "pay-b1", amount_minor: 199900, currency: "INR", status: "captured", created_at: "2026-11-03" },
+  ];
+  const service = createSubscriptionService({ db: fakeDb({ tables: { payments } }) });
+  const first = await service.listPaymentHistory({ tenantId: tenantA, page: 1, pageSize: 1 });
+  const second = await service.listPaymentHistory({ tenantId: tenantA, page: 2, pageSize: 1 });
+  assert.equal(first.items[0].provider_order_id, "order-a1");
+  assert.equal(first.items[0].provider_payment_id, "pay-a1");
+  assert.equal(first.pagination.total, 2);
+  assert.equal(second.items[0].provider_order_id, "order-a2");
+  assert.ok(!JSON.stringify(first).includes("order-b1"));
+  assert.ok(!JSON.stringify(first).includes("tenant_id"));
+});
+
+test("owner subscription history is tenant-scoped and paginated from existing audit events", async () => {
+  const auditLogs = [
+    { id: "a1", tenant_id: tenantA, resource_type: "tenant_subscription", event_action: "subscription.started", created_at: "2026-11-02" },
+    { id: "a2", tenant_id: tenantA, resource_type: "tenant_subscription", event_action: "subscription.plan.changed", created_at: "2026-11-01" },
+    { id: "b1", tenant_id: tenantB, resource_type: "tenant_subscription", event_action: "subscription.started", created_at: "2026-11-03" },
+  ];
+  const service = createSubscriptionService({ db: fakeDb({ tables: { audit_logs: auditLogs } }) });
+  const result = await service.listSubscriptionHistory({ tenantId: tenantA, page: 1, pageSize: 1 });
+  assert.equal(result.items.length, 1);
+  assert.equal(result.pagination.total, 2);
+  assert.ok(!JSON.stringify(result).includes("b1"));
 });
 
 test("current subscription resolves a tenant's one current plan", async () => {

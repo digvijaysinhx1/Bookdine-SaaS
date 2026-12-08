@@ -28,6 +28,7 @@ const RESERVATION_COLUMNS = [
   "special_note",
   "created_by",
   "created_at",
+  "updated_at",
   "tenant_tables!inner(tenant_id, table_number)",
 ].join(", ");
 
@@ -428,15 +429,18 @@ const assertStatusTransition = (currentStatus, nextStatus, reservation) => {
   }
 };
 
-const updateReservationById = async ({ id, status }) => {
-  const { error } = await supabaseAdmin
+const updateReservationById = async ({ id, status, expectedStatus }) => {
+  let query = supabaseAdmin
     .from("reservations")
     .update({ status: toDatabaseReservationStatus(status) })
     .eq("id", id);
+  if (expectedStatus) query = query.eq("status", expectedStatus);
+  const { data, error } = await query.select("id").maybeSingle();
 
   if (error) {
     throw new Error(error.message);
   }
+  return Boolean(data);
 };
 
 export const updateReservationStatus = async ({ tenant_id, user_id, actorType = "restaurant_user", id, status } = {}) => {
@@ -483,12 +487,17 @@ export const cancelReservation = async ({ tenant_id, user_id, actorType = "resta
     );
   }
 
-  await updateReservationById({ id, status: "CANCELLED" });
+  const didCancel = await updateReservationById({ id, status: "CANCELLED", expectedStatus: reservation.status });
+  if (!didCancel) {
+    const latest = await getReservationById({ tenant_id, id });
+    if (String(latest.status).toUpperCase() === "CANCELLED") return normalizeReservation(latest);
+    throw conflict("Reservation has changed. Refresh and try again.", "RESERVATION_CHANGED");
+  }
 
   const updatedReservation = await getReservationById({ tenant_id, id });
   const previous = auditReservation(reservation);
   const after = auditReservation(updatedReservation);
-  await emitDomainEvent({ tenantId: tenant_id, actorType, actorId: user_id, action: "reservation.cancelled", operation: "UPDATE", resourceType: "reservation", resourceId: id, before: previous, after, reservationEmail: updatedReservation, notification: { type: "reservation.cancelled", title: "Reservation cancelled", message: `The reservation for ${after.guest_name} at ${after.slot} was cancelled.`, actionUrl: "/dashboard/reservations" } });
+  await emitDomainEvent({ tenantId: tenant_id, actorType, actorId: user_id, action: "reservation.cancelled", operation: "UPDATE", resourceType: "reservation", resourceId: id, before: previous, after, metadata: { actor_source: actorType === "customer" ? "customer_management" : "restaurant_dashboard" }, reservationEmail: updatedReservation, notification: { type: "reservation.cancelled", title: "Reservation cancelled", message: `${actorType === "customer" ? "Customer cancelled" : "The reservation"} for ${after.guest_name} at ${after.slot}.`, actionUrl: "/dashboard/reservations" } });
   if (previous.table_number) await emitDomainEvent({ tenantId: tenant_id, actorType, actorId: user_id, action: "reservation.table_released", operation: "UPDATE", resourceType: "table", resourceId: reservation.table_id, before: { status: "reserved" }, after: { status: "available" }, notification: { type: "table.available", title: "Table available again", message: `Table ${previous.table_number} is available after the reservation was cancelled.`, actionUrl: "/dashboard/tables" } });
   return normalizeReservation(updatedReservation);
 };
@@ -543,12 +552,15 @@ export const editReservation = async ({ tenant_id, user_id, actorType = "restaur
   if (reservation.phone_number != null) values.customer_phone = reservation.phone_number;
   if (reservation.email != null) values.customer_email = reservation.email;
   if (reservation.special_notes !== undefined) values.special_note = reservation.special_notes;
-  const { error } = await supabaseAdmin.from("reservations").update(values).eq("id", id);
+  let updateQuery = supabaseAdmin.from("reservations").update(values).eq("id", id).eq("status", current.status);
+  if (current.updated_at) updateQuery = updateQuery.eq("updated_at", current.updated_at);
+  const { data: saved, error } = await updateQuery.select("id").maybeSingle();
   if (error) {
     if (isDuplicateReservationError(error)) throw conflict("slot is no longer available", "SLOT_UNAVAILABLE");
     if (error.code === "P0001") throw new HttpError(403, "Reservation capacity could not be increased under the current subscription", error.message);
     throw new Error(error.message);
   }
+  if (!saved) throw conflict("Reservation changed while you were editing it. Refresh and review the latest details.", "RESERVATION_CHANGED");
   const updatedReservation = await getReservationById({ tenant_id, id });
   const before = auditReservation(current);
   const after = auditReservation(updatedReservation);
@@ -561,7 +573,7 @@ export const editReservation = async ({ tenant_id, user_id, actorType = "restaur
   if (reservation.email != null && reservation.email !== current.customer_email) changedFields.push("email");
   if (reservation.special_notes !== undefined && reservation.special_notes !== current.special_note) changedFields.push("special_notes");
   if (JSON.stringify(before) !== JSON.stringify(after) || changedFields.length) {
-    await emitDomainEvent({ tenantId: tenant_id, actorType, actorId: user_id, action: "reservation.updated", operation: "UPDATE", resourceType: "reservation", resourceId: id, before, after, reservationEmail: updatedReservation, metadata: { changed_fields: changedFields }, notification: { type: "reservation.updated", title: "Reservation updated", message: `Reservation for ${after.guest_name} was updated to ${after.date} at ${after.slot}.`, actionUrl: "/dashboard/reservations" } });
+    await emitDomainEvent({ tenantId: tenant_id, actorType, actorId: user_id, action: "reservation.updated", operation: "UPDATE", resourceType: "reservation", resourceId: id, before, after, reservationEmail: updatedReservation, metadata: { changed_fields: changedFields, actor_source: actorType === "customer" ? "customer_management" : "restaurant_dashboard" }, notification: { type: "reservation.updated", title: "Reservation updated", message: `${actorType === "customer" ? "Customer updated" : "Reservation"} for ${after.guest_name} to ${after.date} at ${after.slot}.`, actionUrl: "/dashboard/reservations" } });
   }
   return normalizeReservation(updatedReservation);
 };
@@ -573,4 +585,21 @@ export const findCustomerReservation = async ({ tenant_id, reference, email, pho
     .eq("tenant_tables.tenant_id", tenant_id).maybeSingle();
   if (error) throw new Error(error.message);
   return data;
+};
+
+export const findCustomerReservationByReferenceAndPhone = async ({ tenant_id, reference, phone_number }) => {
+  requireTenant(tenant_id);
+  const { data, error } = await supabaseAdmin.from("reservations").select(RESERVATION_COLUMNS)
+    .eq("customer_reference", reference)
+    .eq("tenant_tables.tenant_id", tenant_id).maybeSingle();
+  if (error) throw new Error(error.message);
+  // Older reservations created from the dashboard may store punctuation or
+  // spaces in the phone field. Match the E.164 number after removing only
+  // common display characters, while preserving the country code and digits.
+  const canonicalPhone = (value) => typeof value === "string"
+    ? value.replace(/[\s().-]/g, "")
+    : "";
+  return data && canonicalPhone(data.customer_phone) === canonicalPhone(phone_number)
+    ? data
+    : null;
 };

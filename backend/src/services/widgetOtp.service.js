@@ -26,8 +26,8 @@ export const createMemoryOtpStore = ({
   const bookingStates = new Map();
 
   return {
-    async issue({ requestId, tenantId, phoneNumber, email }) {
-      const cooldownKey = `${tenantId}:${phoneNumber}`;
+    async issue({ requestId, tenantId, phoneNumber, email, purpose = "reservation_creation" }) {
+      const cooldownKey = `${purpose}:${tenantId}:${phoneNumber}`;
       const allowedAt = cooldowns.get(cooldownKey) || 0;
       if (now() < allowedAt) {
         throw new HttpError(429, "Please wait before requesting another code", "OTP_RESEND_COOLDOWN");
@@ -109,20 +109,22 @@ export const createWidgetOtpService = ({
   store,
   delivery,
   rateLimiters = [],
+  rateLimitersByPurpose = {},
   environment = process.env,
 } = {}) => ({
-  async request({ requestId, tenantId, phoneNumber, email, ipAddress }) {
+  async request({ requestId, tenantId, phoneNumber, email, ipAddress, purpose = "reservation_creation" }) {
     const localMode = environment.OTP_DEV_MODE === "true" && environment.NODE_ENV === "development";
     if (!store || (localMode ? !delivery?.isDevelopmentMock : typeof delivery?.sendVerification !== "function")) {
       throw new HttpError(503, "Phone verification is not configured. Set up Redis OTP storage and Twilio SMS delivery.", "OTP_PROVIDER_NOT_CONFIGURED");
     }
     if (!localMode) {
-      if (!rateLimiters.length) throw new HttpError(503, "Phone verification is not configured", "OTP_PROVIDER_NOT_CONFIGURED");
+      const purposeLimiters = rateLimitersByPurpose[purpose] || rateLimiters;
+      if (!purposeLimiters.length) throw new HttpError(503, "Phone verification is not configured", "OTP_PROVIDER_NOT_CONFIGURED");
       try {
-        const phoneLimit = await rateLimiters[0].limit(rateLimitIdentifier(`${tenantId}:${phoneNumber}`));
+        const phoneLimit = await purposeLimiters[0].limit(rateLimitIdentifier(`${tenantId}:${phoneNumber}`));
         if (!phoneLimit.success) throw new HttpError(429, "Too many verification requests. Try again later.", "OTP_RATE_LIMITED");
-        if (ipAddress && rateLimiters[1]) {
-          const ipLimit = await rateLimiters[1].limit(rateLimitIdentifier(ipAddress));
+        if (ipAddress && purposeLimiters[1]) {
+          const ipLimit = await purposeLimiters[1].limit(rateLimitIdentifier(ipAddress));
           if (!ipLimit.success) throw new HttpError(429, "Too many verification requests. Try again later.", "OTP_RATE_LIMITED");
         }
       } catch (error) {
@@ -130,7 +132,7 @@ export const createWidgetOtpService = ({
         throw new HttpError(503, "Phone verification rate limiting is unavailable", "OTP_STORAGE_UNAVAILABLE");
       }
     }
-    const generated = await store.issue({ requestId, tenantId, phoneNumber, email });
+    const generated = await store.issue({ requestId, tenantId, phoneNumber, email, purpose });
     if (localMode) return { developmentCode: generated.code };
     try {
       await delivery.sendVerification({ phoneNumber });

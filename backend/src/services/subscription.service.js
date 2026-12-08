@@ -143,8 +143,8 @@ const createSubscriptionService = ({ db = supabaseAdmin, emit = emitDomainEvent,
     await audit({ actorId, action: "subscription.plan_entitlement.changed", operation: before ? "UPDATE" : "CREATE", resourceType: "plan_entitlement", resourceId: data.id, before, after: data }); return { entitlement_key: entitlementKey, value, value_type: definition.value_type };
   };
 
-  const tenantInfo = async (tenantId) => { const { data, error } = await db.from("tenants").select("id,name,slug,timezone").eq("id", tenantId).maybeSingle(); fail(error); if (!data) throw notFound("Restaurant was not found", "TENANT_NOT_FOUND"); return data; };
-  const tenantInfoBySlug = async (slug) => { const { data, error } = await db.from("tenants").select("id,name,slug,timezone").eq("slug", slug).maybeSingle(); fail(error); if (!data) throw notFound("Restaurant was not found", "TENANT_NOT_FOUND"); return data; };
+  const tenantInfo = async (tenantId) => { const { data, error } = await db.from("tenants").select("id,name,slug,timezone,onboarding_completed,onboarding_completed_at").eq("id", tenantId).maybeSingle(); fail(error); if (!data) throw notFound("Restaurant was not found", "TENANT_NOT_FOUND"); return data; };
+  const tenantInfoBySlug = async (slug) => { const { data, error } = await db.from("tenants").select("id,name,slug,timezone,onboarding_completed,onboarding_completed_at").eq("slug", slug).maybeSingle(); fail(error); if (!data) throw notFound("Restaurant was not found", "TENANT_NOT_FOUND"); return data; };
   const resolveTenantIdBySlug = async (slug) => (await tenantInfoBySlug(slug)).id;
   const getTenantSubscription = async ({ tenantId }) => {
     const tenant = await tenantInfo(tenantId); const subscription = await getCurrentSubscription(tenantId);
@@ -153,7 +153,43 @@ const createSubscriptionService = ({ db = supabaseAdmin, emit = emitDomainEvent,
     fail(error);
     if (!price && subscription.plan.slug === "enterprise") price = { amount_minor: null, currency: subscription.agreed_price_currency || "INR", is_custom: true };
     if (subscription.agreed_price_amount_minor != null) price = { amount_minor: subscription.agreed_price_amount_minor, currency: subscription.agreed_price_currency || "INR", is_custom: false };
-    return { restaurant: { name: tenant.name, slug: tenant.slug }, subscription: publicSubscription({ ...subscription, pricing: price }) };
+    return { restaurant: { name: tenant.name, slug: tenant.slug, onboarding_completed: tenant.onboarding_completed, onboarding_completed_at: tenant.onboarding_completed_at }, subscription: publicSubscription({ ...subscription, pricing: price }) };
+  };
+  const listPaymentHistory = async ({ tenantId, page = 1, pageSize = 10, status = "", from = "", to = "" }) => {
+    requireTenant(tenantId);
+    const safePage = Math.max(1, Math.trunc(Number(page) || 1));
+    const safePageSize = Math.min(50, Math.max(1, Math.trunc(Number(pageSize) || 10)));
+    let query = db.from("payments").select("provider,provider_order_id,provider_payment_id,amount_minor,currency,status,payment_type,payment_method,billing_interval,paid_at,created_at,plan_id,plans(name,slug)", { count: "exact" }).eq("tenant_id", tenantId);
+    if (status) {
+      if (!["created", "pending", "authorized", "captured", "failed", "refunded"].includes(status)) throw badRequest("Payment status is invalid", "INVALID_PAYMENT_STATUS");
+      query = query.eq("status", status);
+    }
+    if (from) query = query.gte("created_at", from);
+    if (to) query = query.lte("created_at", to);
+    const start = (safePage - 1) * safePageSize;
+    const { data, error, count } = await query.order("created_at", { ascending: false }).order("id", { ascending: false }).range(start, start + safePageSize - 1);
+    fail(error);
+    const items = (data || []).map(({ provider, provider_order_id, provider_payment_id, amount_minor, currency, status, payment_type, payment_method, billing_interval, paid_at, created_at, plans }) => ({ provider, provider_order_id, provider_payment_id, amount_minor, currency, status, payment_type, payment_method, billing_interval, paid_at, created_at, plans }));
+    return { items, pagination: { page: safePage, page_size: safePageSize, total: count || 0, total_pages: Math.ceil((count || 0) / safePageSize) } };
+  };
+  const listSubscriptionHistory = async ({ tenantId, page = 1, pageSize = 10 }) => {
+    requireTenant(tenantId);
+    const safePage = Math.max(1, Math.trunc(Number(page) || 1));
+    const safePageSize = Math.min(50, Math.max(1, Math.trunc(Number(pageSize) || 10)));
+    const start = (safePage - 1) * safePageSize;
+    const { data, error, count } = await db.from("audit_logs").select("event_action,created_at,before_data,after_data,metadata", { count: "exact" })
+      .eq("tenant_id", tenantId).eq("resource_type", "tenant_subscription").order("created_at", { ascending: false }).order("id", { ascending: false }).range(start, start + safePageSize - 1);
+    fail(error);
+    const snapshot = (value) => value && typeof value === "object" ? {
+      plan: value.plan?.name ? value.plan.name : value.plans?.name || null,
+      status: value.status || null,
+      billing_interval: value.billing_interval || null,
+      current_period_start: value.current_period_start || null,
+      current_period_end: value.current_period_end || null,
+      cancel_at_period_end: value.cancel_at_period_end ?? null,
+    } : null;
+    const items = (data || []).map((event) => ({ action: event.event_action, timestamp: event.created_at, previous: snapshot(event.before_data), current: snapshot(event.after_data) }));
+    return { items, pagination: { page: safePage, page_size: safePageSize, total: count || 0, total_pages: Math.ceil((count || 0) / safePageSize) } };
   };
   const getPlatformSubscription = async ({ tenantId }) => {
     const tenant = await tenantInfo(tenantId);
@@ -165,14 +201,9 @@ const createSubscriptionService = ({ db = supabaseAdmin, emit = emitDomainEvent,
     if (rawSubscription.agreed_price_amount_minor != null) pricing = { amount_minor: rawSubscription.agreed_price_amount_minor, currency: rawSubscription.agreed_price_currency || "INR", is_custom: false };
     const resolved = await resolveEntitlements(tenantId);
     const usage = await getUsage({ tenantId });
-    const { data: payments, error: paymentsError } = await db.from("payments")
-      .select("id,provider,provider_order_id,provider_payment_id,amount_minor,currency,status,payment_method,paid_at,created_at")
-      .eq("tenant_id", tenantId).order("created_at", { ascending: false }).limit(10);
-    fail(paymentsError);
     return {
-      restaurant: { name: tenant.name, slug: tenant.slug },
+      restaurant: { name: tenant.name, slug: tenant.slug, onboarding_completed: tenant.onboarding_completed, onboarding_completed_at: tenant.onboarding_completed_at },
       subscription: { ...publicSubscription({ ...rawSubscription, pricing }), id: rawSubscription.id, updated_at: rawSubscription.updated_at },
-      payments: payments || [],
       effective_entitlements: resolved.effective_entitlements,
       usage,
     };
@@ -294,7 +325,7 @@ const createSubscriptionService = ({ db = supabaseAdmin, emit = emitDomainEvent,
   };
 
   const getPlans = async () => (await listPlans({ includeInactive: false })).map((plan) => ({ ...plan, pricing: plan.pricing.map(({ provider_price_reference, ...price }) => price) }));
-  return { getCurrentSubscription, getEffectiveEntitlement, getEffectiveEntitlements, getUsage, listPlans, getPlans, getPlanRecord, getPlan, createPlan, updatePlan, setPricing, setPlanEntitlement, getTenantSubscription, getPlatformSubscription, getPlatformSubscriptionBySlug, listPlatformSubscriptions, resolveTenantIdBySlug, assignPlan, updateSubscriptionState, setSubscriptionPricing, setTenantOverride, removeTenantOverride };
+  return { getCurrentSubscription, getEffectiveEntitlement, getEffectiveEntitlements, getUsage, listPlans, getPlans, getPlanRecord, getPlan, createPlan, updatePlan, setPricing, setPlanEntitlement, getTenantSubscription, listPaymentHistory, listSubscriptionHistory, getPlatformSubscription, getPlatformSubscriptionBySlug, listPlatformSubscriptions, resolveTenantIdBySlug, assignPlan, updateSubscriptionState, setSubscriptionPricing, setTenantOverride, removeTenantOverride };
 };
 
 const service = createSubscriptionService();
@@ -312,6 +343,8 @@ export const setPricing = service.setPricing;
 export const setPlanEntitlement = service.setPlanEntitlement;
 export const getTenantSubscription = service.getTenantSubscription;
 export const getPlatformSubscription = service.getPlatformSubscription;
+export const listPaymentHistory = service.listPaymentHistory;
+export const listSubscriptionHistory = service.listSubscriptionHistory;
 export const getPlatformSubscriptionBySlug = service.getPlatformSubscriptionBySlug;
 export const listPlatformSubscriptions = service.listPlatformSubscriptions;
 export const resolveTenantIdBySlug = service.resolveTenantIdBySlug;

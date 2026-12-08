@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "../db/index.js";
 import { refreshExpiredReservations } from "./reservationStatus.service.js";
+import { getEffectiveEntitlements, getTenantSubscription } from "./subscription.service.js";
 
 const STATUS_BUCKETS = ["PENDING", "CONFIRMED", "SEATED", "COMPLETED", "CANCELLED", "NO_SHOW"];
 const DEFAULT_TIMEZONE = "Asia/Kolkata";
@@ -66,14 +67,34 @@ export const getDashboard = async ({ tenant_id, now = new Date() } = {}) => {
   const throughDate = addCalendarDays(today, 30);
   await refreshExpiredReservations({ tenant_id });
 
-  const { data, error } = await supabaseAdmin.from("reservations")
+  const [reservationsResult, tablesResult, staffResult, entitlementResult, subscriptionResult] = await Promise.all([
+    supabaseAdmin.from("reservations")
     .select("id, customer_name, guests, reservation_date, start_time, status, tenant_tables!inner(tenant_id, table_number)")
     .eq("tenant_tables.tenant_id", tenant_id)
     .gte("reservation_date", today)
     .lte("reservation_date", throughDate)
     .order("reservation_date", { ascending: true })
-    .order("start_time", { ascending: true });
-
-  if (error) throw new Error(error.message);
-  return { restaurant_name: tenant?.name || null, timezone, ...summarizeReservations(data || [], today) };
+    .order("start_time", { ascending: true }),
+    supabaseAdmin.from("tenant_tables").select("id", { count: "exact", head: true }).eq("tenant_id", tenant_id),
+    supabaseAdmin.from("users").select("id", { count: "exact", head: true }).eq("tenant_id", tenant_id).in("role", ["manager", "staff"]).eq("is_active", "active"),
+    getEffectiveEntitlements({ tenantId: tenant_id }),
+    getTenantSubscription({ tenantId: tenant_id }),
+  ]);
+  if (reservationsResult.error) throw new Error(reservationsResult.error.message);
+  if (tablesResult.error) throw new Error(tablesResult.error.message);
+  if (staffResult.error) throw new Error(staffResult.error.message);
+  return {
+    restaurant_name: tenant?.name || null,
+    timezone,
+    ...summarizeReservations(reservationsResult.data || [], today),
+    restaurant_resources: {
+      tables: tablesResult.count || 0,
+      additional_staff: staffResult.count || 0,
+      subscription: subscriptionResult.subscription,
+      entitlements: {
+        max_tables: entitlementResult.effective_entitlements?.max_tables,
+        max_staff: entitlementResult.effective_entitlements?.max_staff,
+      },
+    },
+  };
 };

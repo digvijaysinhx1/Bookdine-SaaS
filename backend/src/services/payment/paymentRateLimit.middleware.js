@@ -16,8 +16,12 @@ export const paymentVerificationRateLimit = async (req, res, next) => {
   try {
     if (redisLimiter) {
       const result = await redisLimiter.limit(identifier);
-      if (!result.success) return next(new HttpError(429, "Too many payment verification attempts. Try again shortly.", "PAYMENT_RATE_LIMITED"));
+      if (!result.success) {
+        res.setHeader("Retry-After", String(Math.max(1, Math.ceil(((result.reset || Date.now() + 60_000) - Date.now()) / 1000))));
+        return next(new HttpError(429, "Too many payment verification attempts. Try again shortly.", "PAYMENT_RATE_LIMITED"));
+      }
     } else {
+      if (process.env.NODE_ENV === "production") return next(new HttpError(503, "Payment verification is temporarily unavailable", "PAYMENT_RATE_LIMIT_UNAVAILABLE"));
       const windowMs = 10 * 60 * 1000;
       const now = Date.now();
       const bucket = localBuckets.get(identifier);

@@ -89,6 +89,18 @@ test("checkout derives amount from server plan pricing and reuses an existing or
   assert.equal(orderCalls, 1);
 });
 
+test("new incomplete tenant can pay for its default Starter plan using authoritative pricing", async () => {
+  const db = fakeDb({ tables: {
+    tenants: [{ id: tenantId, onboarding_completed: false, timezone: "Asia/Kolkata" }],
+    subscriptions: [{ id: subscriptionId, tenant_id: tenantId, plan_id: 1, status: "trialing", billing_interval: "monthly", provider_customer_reference: null, plans: plans[0] }],
+  } });
+  const service = createSubscriptionPaymentService({ db, providerFactory: () => paymentProvider({ createOrder: async ({ amount, currency }) => ({ id: "order_starter_12345", amount, currency }) }), emit: async () => {} });
+  const checkout = await service.createCheckout({ tenantId, actorId: ownerId, planSlug: "starter", billingInterval: "monthly", checkoutRequestId: checkoutId });
+  assert.equal(checkout.amount, 79900);
+  assert.equal(db.tables.payments[0].plan_id, 1);
+  assert.equal(db.tables.payments[0].billing_interval, "monthly");
+});
+
 test("invalid plan, interval, inactive plan, and Enterprise checkout are rejected", async () => {
   const service = createSubscriptionPaymentService({ db: fakeDb(), providerFactory: () => paymentProvider(), emit: async () => {} });
   await assert.rejects(service.createCheckout({ tenantId, actorId: ownerId, planSlug: "no-plan", billingInterval: "monthly", checkoutRequestId: checkoutId }), { code: "PLAN_NOT_FOUND" });

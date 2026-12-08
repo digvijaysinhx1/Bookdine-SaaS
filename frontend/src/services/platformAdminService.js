@@ -25,3 +25,7 @@ export const refreshPlatformAdmin = ({ refresh_token, access_token }) =>
 
 export const logoutPlatformAdmin = (refresh_token) =>
   apiClient("/platform-admin/logout", { method: "POST", body: { refresh_token }, skipAuthFailure: true });
+
+export const getPlatformBillingSummary = (token, filters = {}) => platformAdminRequest(`/billing/summary?${new URLSearchParams(filters)}`, token);
+export const getPlatformBillingPayments = (token, filters = {}) => platformAdminRequest(`/billing/payments?${new URLSearchParams(filters)}`, token);
+export const getPlatformBillingActivity = (token, filters = {}) => platformAdminRequest(`/billing/activity?${new URLSearchParams(filters)}`, token);

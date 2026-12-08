@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import AdminLogin from "./components/AdminLogin.jsx";
 import AdminLayout from "./components/AdminLayout.jsx";
 import AdminOverview from "./components/AdminOverview.jsx";
@@ -13,8 +13,10 @@ import Loader from "../../components/Loader.jsx";
 import { isTokenExpired } from "../../utils/jwt.js";
 import { clearPlatformAdminSession, getStoredPlatformAdminSession, PLATFORM_ADMIN_SESSION_KEYS, savePlatformAdminSession } from "../../utils/platformAdminSession.js";
 import { loginPlatformAdmin, logoutPlatformAdmin, platformAdminRequest, refreshPlatformAdmin, setPlatformAdminAuthFailureHandler, setPlatformAdminRefreshHandler } from "../../services/platformAdminService.js";
+import { useAuth } from "../../hooks/useAuth.js";
 
 const { accessToken: TOKEN_KEY, refreshToken: REFRESH_KEY, user: USER_KEY } = PLATFORM_ADMIN_SESSION_KEYS;
+const AdminBilling = lazy(() => import("./components/AdminBilling.jsx"));
 
 export default function PlatformAdmin() {
   const [token, setToken] = useState(() => getStoredPlatformAdminSession().access_token);
@@ -22,6 +24,8 @@ export default function PlatformAdmin() {
   const [isInitializing, setIsInitializing] = useState(true);
   const refreshInFlight = useRef(null);
   const navigate = useNavigate();
+  const location = useLocation();
+  const { recoveryActive } = useAuth();
 
   const refreshSession = useCallback(async (failedToken) => {
     const currentToken = getStoredPlatformAdminSession().access_token;
@@ -96,7 +100,9 @@ export default function PlatformAdmin() {
     clearPlatformAdminSession(); setToken(null); setUser(null); navigate("/platform-admin/login", { replace: true });
   };
 
+  if (location.pathname === "/platform-admin/login" && location.state?.passwordResetCompleted) return <AdminLogin onLogin={login} />;
   if (isInitializing) return <div className="flex min-h-screen items-center justify-center"><Loader label="Checking administrator session…" /></div>;
+  if (recoveryActive) return <Navigate to="/reset-password" replace />;
   if (!token) return <Routes><Route path="login" element={<AdminLogin onLogin={login} />} /><Route path="*" element={<Navigate to="/platform-admin/login" replace />} /></Routes>;
   return <AdminLayout user={user} onLogout={logout}>
     <Routes>
@@ -107,6 +113,7 @@ export default function PlatformAdmin() {
       <Route path="reservations" element={<AdminDataPage token={token} kind="reservations" />} />
       <Route path="subscriptions" element={<AdminSubscriptions token={token} />} />
       <Route path="subscriptions/:slug" element={<AdminSubscriptions token={token} />} />
+      <Route path="billing" element={<Suspense fallback={<Loader label="Loading billing reports…" />}><AdminBilling token={token} /></Suspense>} />
       <Route path="plans" element={<AdminPlans token={token} />} />
       <Route path="activity" element={<AdminActivityPage token={token} />} />
       <Route path="audit-logs" element={<AdminAuditLogs token={token} />} />

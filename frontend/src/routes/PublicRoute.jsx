@@ -1,9 +1,10 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { ROUTES } from "../constants/routes.js";
 import { useAuth } from "../hooks/useAuth.js";
 import Loader from "../components/Loader.jsx";
 
 const PublicRoute = () => {
+  const location = useLocation();
   const { isAuthenticated, isInitializing } = useAuth();
 
   if (isInitializing) {
@@ -14,7 +15,7 @@ const PublicRoute = () => {
     );
   }
 
-  if (isAuthenticated) {
+  if (isAuthenticated && !location.state?.passwordResetCompleted) {
     return <Navigate to={ROUTES.dashboard} replace />;
   }
 
